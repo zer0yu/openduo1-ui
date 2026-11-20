@@ -388,13 +388,13 @@ impl DuoWc {
         }
         self.desk.drag = None;
         let desk = self.laptop.desk.clone();
+        self.laptop_release_keys();
         self.laptop.on = None;
         self.laptop.layout = None;
         self.laptop.menu = None;
         self.laptop.board = None;
         self.laptop.gfx.forget("lt/");
         self.laptop.touches.clear();
-        self.laptop.pressed.clear();
         // The windows that are still on the desk panel back where they were.
         let saved = std::mem::take(&mut self.laptop.saved);
         let windows: Vec<Window> = self.space.elements().cloned().collect();
@@ -553,10 +553,9 @@ impl DuoWc {
                 let active = self.keyboard_active();
                 self.laptop.menu = Some(laptop::menu(&layout, &self.kbd.list, active));
             }
+            self.laptop_release_keys();
             self.laptop.layout = Some(layout);
             self.laptop.gfx.forget("lt/");
-            self.laptop.touches.retain(|_, t| !matches!(t, Touch::Key { .. }));
-            self.laptop.pressed.clear();
             self.events_dirty = true;
         }
         self.laptop.layout.as_ref()
@@ -807,6 +806,23 @@ impl DuoWc {
             self.laptop_pad_apply(out, 0, 1.0);
         }
         self.laptop_redraw();
+    }
+
+    /// Keys under fingers going away for a layout change or laptop exit let
+    /// go first; forgetting their touches without releases leaves seat keys
+    /// held after their cap is gone.
+    fn laptop_release_keys(&mut self) {
+        let ending: Vec<Touch> =
+            self.laptop.touches.values().copied().filter(|t| matches!(t, Touch::Key { .. })).collect();
+        for Touch::Key { index, emitted, .. } in ending {
+            self.laptop_key(index, false, 0, emitted);
+        }
+        for ev in self.laptop.mods.release_all() {
+            self.laptop_emit(ev, 0);
+        }
+        self.laptop.touches.retain(|_, t| !matches!(t, Touch::Key { .. }));
+        self.laptop.pressed.clear();
+        self.laptop.fn_held = false;
     }
 
     pub(crate) fn laptop_pad_apply(&mut self, out: Out, time: u32, factor: f64) {
