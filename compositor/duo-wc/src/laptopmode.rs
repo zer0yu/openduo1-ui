@@ -814,8 +814,10 @@ impl DuoWc {
     fn laptop_release_keys(&mut self) {
         let ending: Vec<Touch> =
             self.laptop.touches.values().copied().filter(|t| matches!(t, Touch::Key { .. })).collect();
-        for Touch::Key { index, emitted, .. } in ending {
-            self.laptop_key(index, false, 0, emitted);
+        for touch in ending {
+            if let Touch::Key { index, emitted, .. } = touch {
+                self.laptop_key(index, false, 0, emitted);
+            }
         }
         for ev in self.laptop.mods.release_all() {
             self.laptop_emit(ev, 0);
