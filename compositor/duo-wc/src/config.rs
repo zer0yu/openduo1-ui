@@ -649,8 +649,11 @@ mod tests {
         // The defaults: a display is used, its idle timeout is ten minutes.
         assert_eq!(Config::default().external, crate::extout::Config::default());
         assert_eq!(Config::default().xkb, Xkb::default());
-        let c = Config::parse("laptop_auto = on\nlaptop_keys = DSI-1\n").unwrap();
-        assert_eq!(c.laptop, crate::laptop::Config { auto: true, keys: "DSI-1".into() });
+        let c = Config::parse("laptop_auto = on\nlaptop_keys = DSI-1\nlaptop_deck = touchpad\n").unwrap();
+        assert_eq!(
+            c.laptop,
+            crate::laptop::Config { auto: true, keys: "DSI-1".into(), deck: crate::laptop::Deck::Touchpad }
+        );
         assert!(!c.touchpad_drag_lock);
         assert!(Config::parse("touchpad_drag_lock = on\n").unwrap().touchpad_drag_lock);
         assert!(Config::parse("touchpad_drag_lock = maybe\n").is_err());

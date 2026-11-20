@@ -55,6 +55,37 @@ pub const LABELS_NAMESPACE: &str = "duo-laptop-keys";
 /// How long the exit key is held to end laptop mode (ms).
 pub const EXIT_HOLD_MS: u32 = 600;
 
+/// The keyboard panel's input deck (OpenDuo1's two profiles).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Deck {
+    /// The whole panel is the keyboard: no touchpad, the keys grow into
+    /// its room; a candidate/accessory strip is kept at the top.
+    #[default]
+    Full,
+    /// The compact keyboard over the touchpad (the original deck).
+    Touchpad,
+}
+
+impl Deck {
+    /// As the config and the event stream say it.
+    pub fn name(&self) -> &'static str {
+        match self {
+            Deck::Full => "full",
+            Deck::Touchpad => "touchpad",
+        }
+    }
+
+    /// From the config's or `set_laptop`'s word.
+    pub fn parse(word: &str) -> Option<Deck> {
+        match word {
+            "full" => Some(Deck::Full),
+            "touchpad" => Some(Deck::Touchpad),
+            _ => None,
+        }
+    }
+}
+
 /// What duo-wc.conf says about laptop mode.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Config {
@@ -62,17 +93,19 @@ pub struct Config {
     pub auto: bool,
     /// `laptop_keys`: the keyboard panel when the posture does not say.
     pub keys: String,
+    /// `laptop_deck`: the input deck (`full` or `touchpad`).
+    pub deck: Deck,
 }
 
 impl Default for Config {
     fn default() -> Self {
-        Config { auto: false, keys: DEFAULT_KEYS.to_owned() }
+        Config { auto: false, keys: DEFAULT_KEYS.to_owned(), deck: Deck::default() }
     }
 }
 
 impl Config {
     /// The config keys this takes.
-    pub const KEYS: &'static [&'static str] = &["laptop_auto", "laptop_keys"];
+    pub const KEYS: &'static [&'static str] = &["laptop_auto", "laptop_keys", "laptop_deck"];
 
     /// One `key = value` line.
     pub fn set(&mut self, key: &str, value: &str) -> Result<(), String> {
@@ -89,6 +122,10 @@ impl Config {
                     return Err(format!("laptop_keys is DSI-1 or DSI-2, not {value}"));
                 }
                 self.keys = value.to_owned();
+            }
+            "laptop_deck" => {
+                self.deck = Deck::parse(value)
+                    .ok_or_else(|| format!("laptop_deck is full or touchpad, not {value}"))?;
             }
             other => return Err(format!("unknown key {other}")),
         }
@@ -109,6 +146,11 @@ impl Config {
                 (Some("auto"), Some("on")) => self.auto = true,
                 (Some("auto"), Some("off")) => self.auto = false,
                 (Some("keys"), Some(panel)) if is_panel_name(panel) => self.keys = panel.to_owned(),
+                (Some("deck"), Some(word)) => {
+                    if let Some(deck) = Deck::parse(word) {
+                        self.deck = deck;
+                    }
+                }
                 _ => {}
             }
         }
@@ -117,7 +159,12 @@ impl Config {
 
     /// The state file's text for these settings.
     pub fn state_text(&self) -> String {
-        format!("auto {}\nkeys {}\n", if self.auto { "on" } else { "off" }, self.keys)
+        format!(
+            "auto {}\nkeys {}\ndeck {}\n",
+            if self.auto { "on" } else { "off" },
+            self.keys,
+            self.deck.name()
+        )
     }
 }
 
@@ -285,10 +332,13 @@ pub mod code {
     pub const RIGHTALT: u32 = 100;
     pub const HOME: u32 = 102;
     pub const UP: u32 = 103;
+    pub const PAGEUP: u32 = 104;
     pub const LEFT: u32 = 105;
     pub const RIGHT: u32 = 106;
     pub const END: u32 = 107;
     pub const DOWN: u32 = 108;
+    pub const PAGEDOWN: u32 = 109;
+    pub const INSERT: u32 = 110;
     pub const DELETE: u32 = 111;
     pub const LEFTMETA: u32 = 125;
 }
@@ -325,6 +375,12 @@ pub enum Kind {
     /// The layout in force: tapped, the next one; held [`LAYOUT_HOLD_MS`],
     /// a list of layouts ([`menu`]).
     Layout,
+    /// The Fn layer key: held, the keys in [`fn_map`] type their alternate
+    /// (Insert, Page Up, Page Down); not a seat key itself.
+    Fn,
+    /// The voice key (Right Ctrl): a plain press/release, never latched
+    /// ([`Mods`] is not involved), so a held push-to-talk ends at lift.
+    Voice,
 }
 
 /// Which part of its cell a key takes (the up and down arrows share one;
@@ -462,8 +518,38 @@ pub struct Form {
     pub iso: bool,
 }
 
-/// The keyboard's rows for a board, top (the hinge side in landscape) first.
-pub fn rows(form: Form) -> Vec<Vec<KeyDef>> {
+/// The evdev code a key emits while the Fn layer is held, else itself.
+/// The layer is for the keys no cap of their own would fit: Insert, Page
+/// Up and Page Down (Fn+Delete, Fn+Up, Fn+Down) and Home/End on the arrows,
+/// as on a small laptop.
+pub fn fn_map(code: u32) -> u32 {
+    match code {
+        DELETE => INSERT,
+        UP => PAGEUP,
+        DOWN => PAGEDOWN,
+        LEFT => HOME,
+        RIGHT => END,
+        other => other,
+    }
+}
+
+/// The label of a key's Fn-layer alternate (its cap's corner).
+pub fn fn_label(code: u32) -> &'static str {
+    match code {
+        DELETE => "Ins",
+        UP => "Pg↑",
+        DOWN => "Pg↓",
+        LEFT => "Home",
+        RIGHT => "End",
+        _ => "",
+    }
+}
+
+/// The keyboard's rows for a board and a deck, top (the hinge side in
+/// landscape) first. The compact deck's space row is the original's; the
+/// full deck swaps a little of the space bar for an Fn key (its layer has
+/// the keys no cap of their own would fit).
+pub fn rows(form: Form, deck: Deck) -> Vec<Vec<KeyDef>> {
     let mut top = vec![key("esc", ESC, "Esc", 1.0)];
     let fkeys = [
         ("f1", F1, "F1"),
@@ -519,19 +605,31 @@ pub fn rows(form: Form) -> Vec<Vec<KeyDef>> {
     z.extend(Z_KEYS.iter().map(|&(id, c)| ch(id, c)));
     z.push(modkey("shift_r", RIGHTSHIFT, "Shift", 2.75, ModKind::Shift));
 
-    let space = vec![
+    let mut space = vec![
         modkey("ctrl_l", LEFTCTRL, "Ctrl", 1.25, ModKind::Ctrl),
         modkey("super", LEFTMETA, "Super", 1.25, ModKind::Super),
         modkey("alt_l", LEFTALT, "Alt", 1.25, ModKind::Alt),
-        key("space", SPACE, "", 4.75),
+        key("space", SPACE, "", if deck == Deck::Full { 3.75 } else { 4.75 }),
         modkey("alt_r", RIGHTALT, "Alt", 1.25, ModKind::AltGr),
+    ];
+    if deck == Deck::Full {
+        space.push(KeyDef { id: "fn", code: 0, label: "Fn", units: 1.0, kind: Kind::Fn, part: Part::Whole });
+    }
+    space.extend([
         KeyDef { id: "layout", code: 0, label: "", units: 1.0, kind: Kind::Layout, part: Part::Whole },
-        modkey("ctrl_r", RIGHTCTRL, "Ctrl", 1.25, ModKind::Ctrl),
+        KeyDef {
+            id: "ctrl_r",
+            code: RIGHTCTRL,
+            label: "Ctrl",
+            units: 1.25,
+            kind: Kind::Voice,
+            part: Part::Whole,
+        },
         key("left", LEFT, "←", 1.0),
         KeyDef { id: "up", code: UP, label: "↑", units: 1.0, kind: Kind::Key, part: Part::Top },
         KeyDef { id: "down", code: DOWN, label: "↓", units: 0.0, kind: Kind::Key, part: Part::Bottom },
         key("right", RIGHT, "→", 1.0),
-    ];
+    ]);
     vec![top, digits, q, a, z, space]
 }
 
@@ -709,14 +807,18 @@ pub struct Layout {
     pub size: (f64, f64),
     /// The board it was made for.
     pub form: Form,
+    /// The deck it was made for.
+    pub deck: Deck,
     /// The keys, row by row.
     pub keys: Vec<Key>,
     /// The keys' area (their cells' bounds).
     pub board: Rect,
     /// A row's height.
     pub row_h: f64,
-    /// The touchpad.
+    /// The touchpad (empty in the full deck: none there).
     pub touchpad: Rect,
+    /// The candidate/accessory strip (empty in the compact deck).
+    pub strip: Rect,
 }
 
 /// Room around the keys and the touchpad (logical px).
@@ -725,25 +827,43 @@ pub const MARGIN: f64 = 6.0;
 pub const GAP: f64 = 5.0;
 /// Between the keys and the touchpad.
 pub const SPACING: f64 = 14.0;
+/// The candidate/accessory strip's height (the full deck).
+pub const STRIP_H: f64 = 36.0;
+/// Between the strip and the keys (the full deck).
+pub const STRIP_GAP: f64 = 8.0;
 
 /// The keyboard panel laid out for a panel of `w` x `h` logical px as it
-/// reads: landscape (wider than tall) puts the keys at the top (along the
-/// hinge) and the touchpad below, centred; portrait the keys at the bottom
-/// and the touchpad above, across.
-pub fn layout(w: f64, h: f64, form: Form) -> Layout {
+/// reads, for the deck `deck`: the compact deck keeps the keys at the top
+/// (along the hinge in landscape, at the bottom in portrait) and the
+/// touchpad over the rest; the full deck drops the touchpad, keeps a
+/// candidate/accessory strip at the top and grows the keys into the room.
+pub fn layout(w: f64, h: f64, form: Form, deck: Deck) -> Layout {
     let landscape = w >= h;
     let unit = (w - 2.0 * MARGIN) / ROW_UNITS;
     let rows_n = ROW_COUNT as f64;
-    let row_h = if landscape {
-        ((h * 0.55 - 2.0 * MARGIN) / rows_n).clamp(30.0, 56.0)
+    let full = deck == Deck::Full;
+    let (row_h, board_y, strip) = if landscape {
+        if full {
+            let strip = Rect::new(MARGIN, MARGIN, w - 2.0 * MARGIN, STRIP_H);
+            let board_y = MARGIN + STRIP_H + STRIP_GAP;
+            (((h - board_y - MARGIN) / rows_n).clamp(60.0, 96.0), board_y, strip)
+        } else {
+            (((h * 0.55 - 2.0 * MARGIN) / rows_n).clamp(30.0, 56.0), MARGIN, Rect::new(0.0, 0.0, 0.0, 0.0))
+        }
+    } else if full {
+        let strip = Rect::new(MARGIN, MARGIN, w - 2.0 * MARGIN, STRIP_H);
+        let board_y = MARGIN + STRIP_H + STRIP_GAP;
+        (((h - board_y - MARGIN) / rows_n).clamp(56.0, 96.0), board_y, strip)
     } else {
-        ((h * 0.40 - 2.0 * MARGIN) / rows_n).clamp(30.0, 52.0)
+        (((h * 0.40 - 2.0 * MARGIN) / rows_n).clamp(30.0, 52.0), 0.0, Rect::new(0.0, 0.0, 0.0, 0.0))
     };
     let board_h = row_h * rows_n;
-    let board_y = if landscape { MARGIN } else { h - MARGIN - board_h };
+    // Portrait keeps the board at the panel's bottom (the hands); any room
+    // the row height cap leaves stays above it, under the strip.
+    let board_y = if !landscape { h - MARGIN - board_h } else { board_y };
     let board = Rect::new(MARGIN, board_y, unit * ROW_UNITS, board_h);
     let mut keys = Vec::new();
-    for (r, row) in rows(form).into_iter().enumerate() {
+    for (r, row) in rows(form, deck).into_iter().enumerate() {
         let y = board_y + r as f64 * row_h;
         let mut x = MARGIN;
         let mut last_w = 0.0;
@@ -770,7 +890,9 @@ pub fn layout(w: f64, h: f64, form: Form) -> Layout {
             keys.push(Key { def, cell, cap });
         }
     }
-    let touchpad = if landscape {
+    let touchpad = if full {
+        Rect::new(0.0, 0.0, 0.0, 0.0)
+    } else if landscape {
         let top = board_y + board_h + SPACING;
         let tw = (w * 0.52).min(w - 2.0 * MARGIN);
         Rect::new((w - tw) / 2.0, top, tw, (h - MARGIN - 4.0 - top).max(0.0))
@@ -778,7 +900,7 @@ pub fn layout(w: f64, h: f64, form: Form) -> Layout {
         let bottom = board_y - SPACING;
         Rect::new(MARGIN + 2.0, MARGIN + 2.0, w - 2.0 * MARGIN - 4.0, (bottom - MARGIN - 2.0).max(0.0))
     };
-    Layout { size: (w, h), form, keys, board, row_h, touchpad }
+    Layout { size: (w, h), form, deck, keys, board, row_h, touchpad, strip }
 }
 
 impl Layout {
@@ -1053,7 +1175,9 @@ pub struct KeySummary {
     pub shift: String,
     /// What it types with AltGr (drawn small; empty: nothing else).
     pub altgr: String,
-    /// `key`, `mod`, `exit` or `layout`.
+    /// What it types with the Fn layer held (drawn small; empty: itself).
+    pub fnalt: String,
+    /// `key`, `mod`, `exit`, `layout`, `fn` or `voice`.
     pub kind: &'static str,
 }
 
@@ -1127,8 +1251,10 @@ pub struct LayoutSummary {
     pub iso: bool,
     /// The keys.
     pub keys: Vec<KeySummary>,
-    /// The touchpad: x, y, w, h.
+    /// The touchpad: x, y, w, h (0s in the full deck).
     pub touchpad: [f64; 4],
+    /// The candidate/accessory strip: x, y, w, h (0s in the compact deck).
+    pub strip: [f64; 4],
 }
 
 /// The label a key shows in layout `group` (a character key's symbols,
@@ -1169,10 +1295,17 @@ impl LayoutSummary {
                         label,
                         shift,
                         altgr,
+                        fnalt: if matches!(k.def.kind, Kind::Char | Kind::Key) {
+                            fn_label(k.def.code).to_owned()
+                        } else {
+                            String::new()
+                        },
                         kind: match k.def.kind {
                             Kind::Mod(_) => "mod",
                             Kind::Exit => "exit",
                             Kind::Layout => "layout",
+                            Kind::Fn => "fn",
+                            Kind::Voice => "voice",
                             Kind::Char | Kind::Key => "key",
                         },
                     }
@@ -1184,6 +1317,7 @@ impl LayoutSummary {
                 r1(layout.touchpad.w),
                 r1(layout.touchpad.h),
             ],
+            strip: [r1(layout.strip.x), r1(layout.strip.y), r1(layout.strip.w), r1(layout.strip.h)],
         }
     }
 }
@@ -1199,6 +1333,9 @@ pub struct Summary {
     pub auto: bool,
     /// The setting: the keyboard panel when the posture does not say.
     pub keys_pref: String,
+    /// The input deck in force (`full`, `touchpad`): the live one while
+    /// on, the preference while off.
+    pub deck: &'static str,
     /// The desk panel, while on.
     pub desk: Option<String>,
     /// The keyboard panel, while on.
@@ -1211,6 +1348,9 @@ pub struct Summary {
     pub caps: bool,
     /// AltGr is in force (the keys show their third symbol).
     pub altgr: bool,
+    /// The Fn layer is held (the full deck's Fn key).
+    #[serde(rename = "fn")]
+    pub fn_held: bool,
     /// The latched modifiers.
     pub latched: Vec<ModKind>,
     /// The list of layouts, while it is up.
@@ -1225,8 +1365,10 @@ mod tests {
 
     #[test]
     fn every_row_is_fifteen_units() {
-        for iso in [false, true] {
-            let rows = rows(Form { iso });
+        for (iso, deck) in
+            [false, true].into_iter().flat_map(|i| [Deck::Full, Deck::Touchpad].map(|d| (i, d)))
+        {
+            let rows = rows(Form { iso }, deck);
             let mut carried = 0.0;
             for row in &rows {
                 let units: f64 = row.iter().map(|k| k.units).sum::<f64>() + carried;
@@ -1241,11 +1383,11 @@ mod tests {
     fn ids_are_unique_and_codes_are_set() {
         for iso in [false, true] {
             let mut ids = HashSet::new();
-            for row in rows(Form { iso }) {
+            for row in rows(Form { iso }, Deck::Full) {
                 for k in row {
                     assert!(ids.insert(k.id), "{} twice", k.id);
                     match k.kind {
-                        Kind::Exit | Kind::Layout => assert_eq!(k.code, 0),
+                        Kind::Exit | Kind::Layout | Kind::Fn => assert_eq!(k.code, 0),
                         _ => assert!(k.code > 0, "{}", k.id),
                     }
                 }
@@ -1296,23 +1438,31 @@ mod tests {
         let mut c = Config::default();
         assert!(!c.auto);
         assert_eq!(c.keys, "DSI-2");
+        assert_eq!(c.deck, Deck::Full, "the full keyboard is the default deck");
         c.set("laptop_auto", "on").unwrap();
         c.set("laptop_keys", "DSI-1").unwrap();
-        assert_eq!(c, Config { auto: true, keys: "DSI-1".into() });
+        c.set("laptop_deck", "touchpad").unwrap();
+        assert_eq!(c, Config { auto: true, keys: "DSI-1".into(), deck: Deck::Touchpad });
         assert!(c.set("laptop_auto", "yes").is_err());
         assert!(c.set("laptop_keys", "DP-1").is_err());
+        assert!(c.set("laptop_deck", "both").is_err());
     }
 
     #[test]
     fn the_live_settings_are_kept_in_the_state_file() {
-        let c = Config { auto: true, keys: "DSI-1".into() };
-        assert_eq!(c.state_text(), "auto on\nkeys DSI-1\n");
+        let c = Config { auto: true, keys: "DSI-1".into(), deck: Deck::Touchpad };
+        assert_eq!(c.state_text(), "auto on\nkeys DSI-1\ndeck touchpad\n");
         assert_eq!(Config::default().with_state(&c.state_text()), c);
         // Junk and unknown lines change nothing.
         assert_eq!(Config::default().with_state("keys DP-1\nfoo bar\n\nauto maybe\n"), Config::default());
         // Missing lines keep the config file's.
-        let file = Config { auto: true, keys: "DSI-2".into() };
-        assert_eq!(file.clone().with_state("keys DSI-1\n"), Config { auto: true, keys: "DSI-1".into() });
+        let file = Config { auto: true, keys: "DSI-2".into(), deck: Deck::Touchpad };
+        assert_eq!(
+            file.clone().with_state("keys DSI-1\n"),
+            Config { auto: true, keys: "DSI-1".into(), deck: Deck::Touchpad }
+        );
+        // A state file from before the deck setting reads as the default.
+        assert_eq!(Config::default().with_state("auto on\n"), Config { auto: true, ..Config::default() });
     }
 
     fn check_layout(l: &Layout, w: f64, h: f64) {
@@ -1336,8 +1486,11 @@ mod tests {
     fn landscape_has_the_keys_along_the_hinge_and_the_touchpad_below() {
         for iso in [false, true] {
             // A panel turned to landscape at scale 2.5.
-            let l = layout(757.0, 538.0, Form { iso });
-            assert_eq!(l.keys.len(), rows(Form { iso }).iter().map(|r| r.len()).sum::<usize>());
+            let l = layout(757.0, 538.0, Form { iso }, Deck::Touchpad);
+            assert_eq!(
+                l.keys.len(),
+                rows(Form { iso }, Deck::Touchpad).iter().map(|r| r.len()).sum::<usize>()
+            );
             assert!((l.board.y - MARGIN).abs() < 1e-9);
             assert!(l.touchpad.y >= l.board.y + l.board.h + SPACING - 1e-9);
             assert!(l.touchpad.y + l.touchpad.h <= 538.0);
@@ -1357,7 +1510,7 @@ mod tests {
     #[test]
     fn portrait_has_the_keys_at_the_bottom() {
         for iso in [false, true] {
-            let l = layout(538.0, 757.0, Form { iso });
+            let l = layout(538.0, 757.0, Form { iso }, Deck::Touchpad);
             assert!((l.board.y + l.board.h - (757.0 - MARGIN)).abs() < 1e-9);
             assert!(l.touchpad.y + l.touchpad.h <= l.board.y - SPACING + 1e-9);
             assert!(l.touchpad.h > 300.0);
@@ -1369,7 +1522,7 @@ mod tests {
 
     #[test]
     fn the_iso_board_has_the_key_left_of_z_and_a_tall_enter() {
-        let l = layout(757.0, 538.0, Form { iso: true });
+        let l = layout(757.0, 538.0, Form { iso: true }, Deck::Touchpad);
         let enter = &l.keys[l.index_of("enter").unwrap()];
         let bksl = &l.keys[l.index_of("bksl").unwrap()];
         let ad12 = &l.keys[l.index_of("ad12").unwrap()];
@@ -1390,7 +1543,7 @@ mod tests {
         let (ex, _) = enter.cell.center();
         assert_eq!(l.key_at(ex, enter.cell.y + enter.cell.h * 0.75).map(|i| l.keys[i].def.id), Some("enter"));
         // ANSI: backslash above a wide Enter, no key left of Z.
-        let l = layout(757.0, 538.0, Form { iso: false });
+        let l = layout(757.0, 538.0, Form { iso: false }, Deck::Touchpad);
         assert!(l.index_of("lsgt").is_none());
         let enter = &l.keys[l.index_of("enter").unwrap()];
         let bksl = &l.keys[l.index_of("bksl").unwrap()];
@@ -1400,7 +1553,7 @@ mod tests {
 
     #[test]
     fn a_finger_hits_the_key_whose_cell_it_is_in() {
-        let l = layout(757.0, 538.0, Form::default());
+        let l = layout(757.0, 538.0, Form::default(), Deck::Touchpad);
         let at = |id: &str| l.keys[l.index_of(id).unwrap()].cap.center();
         for id in ["ad01", "space", "enter", "shift_l", "f5", "up", "down", "left", "exit", "layout", "alt_r"]
         {
@@ -1539,7 +1692,7 @@ mod tests {
         assert_eq!(cap(us, N2), ("2", "@", ""));
         assert_eq!(cap(us, SEMICOLON), (";", ":", ""));
         assert_eq!(cap(us, BACKSLASH), ("\\", "|", ""));
-        let s = LayoutSummary::of(&layout(757.0, 538.0, us.form), Some(us));
+        let s = LayoutSummary::of(&layout(757.0, 538.0, us.form, Deck::Touchpad), Some(us));
         let by_id = |id: &str| s.keys.iter().find(|k| k.id == id).unwrap().clone();
         assert_eq!(by_id("layout").label, "US");
         assert_eq!(by_id("alt_r").label, "Alt");
@@ -1572,7 +1725,7 @@ mod tests {
         assert_eq!(cap(hu, KEY_102ND), ("í", "Í", "<"));
         assert_eq!(cap(hu, V).2, "@");
         assert_eq!(cap(hu, SLASH), ("-", "_", "*"));
-        let s = LayoutSummary::of(&layout(757.0, 538.0, hu.form), Some(hu));
+        let s = LayoutSummary::of(&layout(757.0, 538.0, hu.form, Deck::Touchpad), Some(hu));
         let by_id = |id: &str| s.keys.iter().find(|k| k.id == id).unwrap().clone();
         assert_eq!(by_id("layout").label, "HU");
         assert_eq!(by_id("alt_r").label, "AltGr");
@@ -1620,7 +1773,7 @@ mod tests {
 
     #[test]
     fn the_layout_list_offers_the_configured_ones_then_common_ones() {
-        let l = layout(757.0, 538.0, Form::default());
+        let l = layout(757.0, 538.0, Form::default(), Deck::Touchpad);
         let configured = vec![Entry::new("hu", ""), Entry::new("us", "")];
         let m = menu(&l, &configured, 1);
         let names: Vec<&str> = m.items.iter().map(|i| i.entry.layout.as_str()).collect();
@@ -1646,7 +1799,7 @@ mod tests {
         let four: Vec<Entry> = ["hu", "us", "de", "fr"].iter().map(|n| Entry::new(n, "")).collect();
         assert_eq!(menu(&l, &four, 0).items.len(), 4);
         // Portrait fits too.
-        let p = layout(538.0, 757.0, Form::default());
+        let p = layout(538.0, 757.0, Form::default(), Deck::Touchpad);
         let m = menu(&p, &configured, 0);
         assert!(m.rect.y >= p.board.y - 1e-6 && m.rect.x >= 0.0 && m.rect.x + m.rect.w <= 538.0);
     }
@@ -1664,9 +1817,13 @@ mod tests {
     #[test]
     fn the_shell_gets_every_key() {
         let b = board("hu");
-        let s = LayoutSummary::of(&layout(757.0, 538.0, Form { iso: true }), b.group(0));
-        assert_eq!(s.keys.len(), rows(Form { iso: true }).iter().map(|r| r.len()).sum::<usize>());
-        assert_eq!(s.keys.iter().filter(|k| k.kind == "mod").count(), 7);
+        let s = LayoutSummary::of(&layout(757.0, 538.0, Form { iso: true }, Deck::Touchpad), b.group(0));
+        assert_eq!(
+            s.keys.len(),
+            rows(Form { iso: true }, Deck::Touchpad).iter().map(|r| r.len()).sum::<usize>()
+        );
+        assert_eq!(s.keys.iter().filter(|k| k.kind == "mod").count(), 6);
+        assert_eq!(s.keys.iter().filter(|k| k.kind == "voice").count(), 1);
         assert_eq!(s.keys.iter().filter(|k| k.kind == "layout").count(), 1);
         let json = serde_json::to_value(&s).unwrap();
         assert_eq!(json["keys"][0]["id"], "esc");
@@ -1674,5 +1831,113 @@ mod tests {
         let ae10 = s.keys.iter().find(|k| k.id == "ae10").unwrap();
         assert_eq!((ae10.label.as_str(), ae10.shift.as_str(), ae10.altgr.as_str()), ("ö", "Ö", "˝"));
         assert_eq!(serde_json::to_value(ModKind::AltGr).unwrap(), "altgr");
+    }
+
+    #[test]
+    fn the_full_keyboard_takes_the_whole_panel() {
+        for iso in [false, true] {
+            // A Surface Duo 1 panel: 1350 x 1800 at scale 2.25.
+            let l = layout(800.0, 600.0, Form { iso }, Deck::Full);
+            // No touchpad at all: no surface, no touch region.
+            assert_eq!(l.touchpad.w, 0.0);
+            assert!(!l.on_touchpad(400.0, 550.0));
+            // The candidate strip tops the panel, the keys fill the rest.
+            assert_eq!([l.strip.x, l.strip.y], [MARGIN, MARGIN]);
+            assert!((l.strip.w - (800.0 - 2.0 * MARGIN)).abs() < 1e-9);
+            assert!((l.board.y - (MARGIN + STRIP_H + STRIP_GAP)).abs() < 1e-9);
+            assert!((l.board.y + l.board.h - (600.0 - MARGIN)).abs() < 1e-9);
+            check_layout(&l, 800.0, 600.0);
+            // Big keys: spec target 50-58 wide, and the spec's room for
+            // the height is the whole panel.
+            let q = &l.keys[l.index_of("ad01").unwrap()];
+            assert!(q.cap.w >= 44.0 && q.cap.w <= 60.0, "{:?}", q.cap);
+            assert!(l.row_h >= 80.0, "{:?}", l.row_h);
+            // Its own Fn key; the voice key is Right Ctrl, no modifier.
+            assert_eq!(l.keys[l.index_of("fn").unwrap()].def.kind, Kind::Fn);
+            assert_eq!(l.keys[l.index_of("ctrl_r").unwrap()].def.kind, Kind::Voice);
+        }
+    }
+
+    #[test]
+    fn the_full_keyboard_in_portrait() {
+        let l = layout(600.0, 800.0, Form::default(), Deck::Full);
+        assert_eq!(l.touchpad.w, 0.0);
+        assert_eq!([l.strip.x, l.strip.y], [MARGIN, MARGIN]);
+        assert!((l.board.y + l.board.h - (800.0 - MARGIN)).abs() < 1e-9);
+        check_layout(&l, 600.0, 800.0);
+    }
+
+    #[test]
+    fn the_compact_deck_is_the_original_geometry() {
+        // The touchpad deck keeps the original rows and no strip.
+        let l = layout(800.0, 600.0, Form::default(), Deck::Touchpad);
+        assert!(l.touchpad.h > 100.0);
+        assert_eq!(l.strip.w, 0.0);
+        assert!(l.index_of("fn").is_none());
+        assert!((l.row_h - ((600.0 * 0.55 - 2.0 * MARGIN) / 6.0)).abs() < 1e-9);
+        check_layout(&l, 800.0, 600.0);
+    }
+
+    #[test]
+    fn the_full_deck_has_every_desktop_key() {
+        let l = layout(800.0, 600.0, Form::default(), Deck::Full);
+        for id in [
+            "esc",
+            "f1",
+            "f12",
+            "tlde",
+            "ae10",
+            "ae12",
+            "backspace",
+            "tab",
+            "ad01",
+            "ad12",
+            "capslock",
+            "ac01",
+            "ac11",
+            "enter",
+            "shift_l",
+            "ab01",
+            "ab10",
+            "shift_r",
+            "ctrl_l",
+            "super",
+            "alt_l",
+            "space",
+            "alt_r",
+            "layout",
+            "ctrl_r",
+            "left",
+            "up",
+            "down",
+            "right",
+            "home",
+            "end",
+            "delete",
+            "fn",
+        ] {
+            assert!(l.index_of(id).is_some(), "{id} missing");
+        }
+        // And the Fn layer types what has no cap: Insert, Page Up/Down.
+        assert_eq!(fn_map(DELETE), INSERT);
+        assert_eq!(fn_map(UP), PAGEUP);
+        assert_eq!(fn_map(DOWN), PAGEDOWN);
+        assert_eq!(fn_map(A), A, "an unmapped key types itself");
+        let s = LayoutSummary::of(&l, None);
+        let by_id = |id: &str| s.keys.iter().find(|k| k.id == id).unwrap();
+        assert_eq!(by_id("delete").fnalt, "Ins");
+        assert_eq!(by_id("up").fnalt, "Pg↑");
+        assert_eq!(by_id("ad01").fnalt, "");
+        assert_eq!(s.strip.len(), 4);
+        assert_eq!(s.touchpad, [0.0, 0.0, 0.0, 0.0]);
+    }
+
+    #[test]
+    fn the_deck_is_named_and_parsed() {
+        assert_eq!(Deck::parse("full"), Some(Deck::Full));
+        assert_eq!(Deck::parse("touchpad"), Some(Deck::Touchpad));
+        assert_eq!(Deck::parse("half"), None);
+        assert_eq!(serde_json::to_value(Deck::Touchpad).unwrap(), "touchpad");
+        assert_eq!(Deck::Full.name(), "full");
     }
 }

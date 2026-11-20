@@ -323,12 +323,14 @@ mod tests {
                 origin: None,
                 auto: false,
                 keys_pref: "DSI-2".into(),
+                deck: "full",
                 desk: None,
                 keys: None,
                 layout: None,
                 shift: false,
                 caps: false,
                 altgr: false,
+                fn_held: false,
                 latched: Vec::new(),
                 menu: None,
             },
@@ -374,7 +376,12 @@ mod tests {
         new.laptop.desk = Some("DSI-1".into());
         new.laptop.keys = Some("DSI-2".into());
         new.laptop.layout = Some(crate::laptop::LayoutSummary::of(
-            &crate::laptop::layout(757.0, 538.0, crate::laptop::Form::default()),
+            &crate::laptop::layout(
+                757.0,
+                538.0,
+                crate::laptop::Form::default(),
+                crate::laptop::Deck::Touchpad,
+            ),
             None,
         ));
         assert_eq!(changes(&base(), &new), vec!["laptop"]);

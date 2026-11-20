@@ -341,7 +341,8 @@ pub enum Request {
     },
     /// Laptop mode ([`crate::laptopmode`]): on, off or toggle; and / or its
     /// settings live (`auto`: the laptop posture turns it on; `keys`: the
-    /// keyboard panel when the posture does not say).
+    /// keyboard panel when the posture does not say; `deck`: the input
+    /// deck, `full` or `touchpad`).
     SetLaptop {
         /// `on`, `off` or `toggle`.
         #[serde(default)]
@@ -352,6 +353,9 @@ pub enum Request {
         /// `DSI-1` or `DSI-2`.
         #[serde(default)]
         keys: Option<String>,
+        /// `full` or `touchpad`.
+        #[serde(default)]
+        deck: Option<String>,
     },
     /// Whether panels waking together come on in non-blocking commits, one
     /// panel after the other (the config's `atomic_wake`), live.
@@ -1403,14 +1407,21 @@ fn dispatch(state: &mut DuoWc, request: Request) -> Result<serde_json::Value> {
             }
             Ok(serde_json::to_value(state.keyboard_summary())?)
         }
-        Request::SetLaptop { laptop, auto, keys } => {
+        Request::SetLaptop { laptop, auto, keys, deck } => {
             let auto = match auto.as_deref() {
                 None => None,
                 Some("on") => Some(true),
                 Some("off") => Some(false),
                 Some(other) => anyhow::bail!("auto is on or off, not {other}"),
             };
-            state.set_laptop_config(auto, keys)?;
+            let deck = deck
+                .as_deref()
+                .map(|d| {
+                    crate::laptop::Deck::parse(d)
+                        .ok_or_else(|| anyhow::anyhow!("deck is full or touchpad, not {d}"))
+                })
+                .transpose()?;
+            state.set_laptop_config(auto, keys, deck)?;
             match laptop.as_deref() {
                 None => {}
                 Some("on") => state.set_laptop(true, crate::laptop::Origin::Manual)?,

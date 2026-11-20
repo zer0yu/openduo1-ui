@@ -53,6 +53,14 @@ pub const DRAG_MS: u32 = 250;
 pub const DRAG_LOCK_MS: u32 = 300;
 /// Scroll px per finger px (two fingers).
 pub const SCROLL_GAIN: f64 = 1.5;
+/// A cooperative drag's anchor finger may drift this far and still be the
+/// anchor (logical px): a second finger that moves farther while the first
+/// stays inside this is a drag, not a scroll.
+pub const ANCHOR_SLOP: f64 = 10.0;
+/// How long the anchor must have been held alone before its partner
+/// arrives (ms): a pair placed together scrolls; only a finger verifiably
+/// held first is a button.
+pub const CO_DOWN_MS: u32 = 150;
 
 /// What the touchpad does.
 #[derive(Debug, Clone, PartialEq)]
@@ -96,6 +104,10 @@ enum Held {
     /// Drag lock: the drag's finger lifted at `since`; held [`DRAG_LOCK_MS`]
     /// for it to come back.
     Locked { since: u32 },
+    /// A cooperative drag: `anchor` holds the left button (it went down
+    /// first and stayed), `mover` drives the pointer. Either finger
+    /// lifting lets the button go.
+    CoDrag { anchor: u32, mover: u32 },
 }
 
 /// The gesture machine of one touchpad panel.
@@ -172,6 +184,7 @@ impl Pad {
         let (dx, dy) = (at.0 - finger.at.0, at.1 - finger.at.1);
         finger.at = at;
         let travel = finger.travel();
+        let down_time = finger.down_time;
         if travel > TAP_SLOP {
             self.moved = true;
         }
@@ -187,7 +200,24 @@ impl Pad {
                 }
                 return vec![Out::Motion(dx * gain, dy * gain)];
             }
+            Held::CoDrag { anchor: _, mover } => {
+                return if slot == mover { vec![Out::Motion(dx * gain, dy * gain)] } else { Vec::new() };
+            }
             _ => {}
+        }
+        // Two fingers and no button held: a finger that moves while the
+        // other stays is a cooperative drag — but only when the still one
+        // is verifiably held already (down well before its partner), so a
+        // pair placed together always scrolls. Judged on the first motion
+        // past the slop, then the gesture keeps its reading.
+        if self.fingers.len() == 2 && self.held == Held::No && travel > TAP_SLOP {
+            if let Some((&other, of)) = self.fingers.iter().find(|(&s, _)| s != slot) {
+                let held_alone = down_time.wrapping_sub(of.down_time) as i32 >= CO_DOWN_MS as i32;
+                if held_alone && of.travel() <= ANCHOR_SLOP {
+                    self.held = Held::CoDrag { anchor: other, mover: slot };
+                    return vec![Out::Button(BTN_LEFT, true), Out::Motion(dx * gain, dy * gain)];
+                }
+            }
         }
         match self.fingers.len() {
             1 => vec![Out::Motion(dx * gain, dy * gain)],
@@ -223,7 +253,14 @@ impl Pad {
                 out.extend(self.drag_lifted(time));
                 return out;
             }
-            Held::DragOrDouble { .. } | Held::Dragging { .. } => {
+            Held::CoDrag { anchor, mover } if slot == anchor || slot == mover => {
+                // Either gesture finger of a cooperative drag: the button
+                // lets go. A third finger beside them lifts like a palm.
+                self.held = Held::No;
+                out.push(Out::Button(BTN_LEFT, false));
+                return out;
+            }
+            Held::CoDrag { .. } | Held::DragOrDouble { .. } | Held::Dragging { .. } => {
                 // Another finger of a drag: the drag goes on.
                 return out;
             }
@@ -277,11 +314,11 @@ impl Pad {
         }
     }
 
-    /// Something else happened (a key typed): a tap's held button or a
-    /// drag lock lets go now, no drag follows.
+    /// Something else happened (a key typed): a tap's held button, a drag
+    /// lock or a cooperative drag lets go now, no drag follows.
     pub fn flush(&mut self) -> Vec<Out> {
         match self.held {
-            Held::Tapped { .. } | Held::Locked { .. } => {
+            Held::Tapped { .. } | Held::Locked { .. } | Held::CoDrag { .. } => {
                 self.held = Held::No;
                 vec![Out::Button(BTN_LEFT, false)]
             }
@@ -690,5 +727,83 @@ mod tests {
         assert_eq!(pad.cancel(), vec![Out::Button(BTN_LEFT, false)]);
         assert!(!pad.owns(1));
         assert!(pad.cancel().is_empty());
+    }
+
+    #[test]
+    fn a_held_finger_anchors_a_cooperative_drag() {
+        let mut pad = Pad::default();
+        // Finger A down and held alone; finger B arrives later and moves:
+        // A is the button, B the pointer.
+        pad.down(0, (100.0, 300.0), 0);
+        assert!(pad.down(1, (200.0, 300.0), CO_DOWN_MS + 50).is_empty());
+        // B's first move past the slop presses the button once, then moves.
+        assert_eq!(
+            pad.motion(1, (220.0, 300.0)),
+            vec![Out::Button(BTN_LEFT, true), Out::Motion(20.0 * GAIN, 0.0)]
+        );
+        assert_eq!(pad.motion(1, (240.0, 300.0)), vec![Out::Motion(20.0 * GAIN, 0.0)]);
+        // The anchor's own jitter is ignored, so is a third palm finger's.
+        assert!(pad.motion(0, (103.0, 301.0)).is_empty());
+        // The mover lifting ends it: exactly one down, one up.
+        assert_eq!(pad.up(1, 2000), vec![Out::Button(BTN_LEFT, false)]);
+        assert!(pad.up(0, 2010).is_empty());
+    }
+
+    #[test]
+    fn the_anchor_lifting_also_ends_the_cooperative_drag() {
+        let mut pad = Pad::default();
+        pad.down(0, (100.0, 300.0), 0);
+        pad.down(1, (200.0, 300.0), CO_DOWN_MS + 50);
+        pad.motion(1, (220.0, 300.0));
+        // The anchor lets go first: the button lets go, the mover goes on
+        // as a plain pointer finger.
+        assert_eq!(pad.up(0, 2000), vec![Out::Button(BTN_LEFT, false)]);
+        assert_eq!(pad.motion(1, (230.0, 300.0)), vec![Out::Motion(10.0 * GAIN, 0.0)]);
+        assert!(pad.up(1, 2100).is_empty());
+    }
+
+    #[test]
+    fn a_pair_placed_together_always_scrolls() {
+        let mut pad = Pad::default();
+        // Both fingers within the window: a scroll, never a drag — the
+        // anchor must be verifiably held first.
+        pad.down(0, (100.0, 300.0), 0);
+        pad.down(1, (160.0, 300.0), CO_DOWN_MS - 50);
+        assert_eq!(pad.motion(1, (160.0, 280.0)), vec![Out::Scroll(0.0, 20.0 * SCROLL_GAIN / 2.0)]);
+        // Even after a while, the pair keeps being a scroll.
+        assert_eq!(pad.motion(0, (100.0, 260.0)), vec![Out::Scroll(0.0, 40.0 * SCROLL_GAIN / 2.0)]);
+        assert!(pad.up(1, 2000).is_empty());
+        assert!(pad.up(0, 2010).is_empty());
+    }
+
+    #[test]
+    fn an_anchor_that_moved_is_no_anchor() {
+        let mut pad = Pad::default();
+        // Held long enough, but it drifted past the slop before the second
+        // finger's move: not a button, a scroll pair.
+        pad.down(0, (100.0, 300.0), 0);
+        pad.motion(0, (112.0, 300.0));
+        pad.down(1, (200.0, 300.0), CO_DOWN_MS + 50);
+        assert_eq!(pad.motion(1, (220.0, 300.0)), vec![Out::Scroll(-20.0 * SCROLL_GAIN / 2.0, 0.0)]);
+    }
+
+    #[test]
+    fn a_cooperative_drag_lets_go_on_cancel() {
+        let mut pad = Pad::default();
+        pad.down(0, (100.0, 300.0), 0);
+        pad.down(1, (200.0, 300.0), CO_DOWN_MS + 50);
+        pad.motion(1, (220.0, 300.0));
+        assert_eq!(pad.cancel(), vec![Out::Button(BTN_LEFT, false)]);
+        assert!(pad.cancel().is_empty());
+    }
+
+    #[test]
+    fn a_key_typed_ends_a_cooperative_drag() {
+        let mut pad = Pad::default();
+        pad.down(0, (100.0, 300.0), 0);
+        pad.down(1, (200.0, 300.0), CO_DOWN_MS + 50);
+        pad.motion(1, (220.0, 300.0));
+        assert_eq!(pad.flush(), vec![Out::Button(BTN_LEFT, false)]);
+        assert!(pad.flush().is_empty());
     }
 }

@@ -59,8 +59,10 @@ pub const POINTER_DEVICE: &str = "duo-wc-laptop";
 /// What a finger on the keyboard panel is doing.
 #[derive(Debug, Clone, Copy)]
 enum Touch {
-    /// On a key (its index in the layout), since `time`.
-    Key { index: usize, time: u32 },
+    /// On a key (its index in the layout), since `time`, having sent
+    /// `emitted` to the seat (0: nothing — the Fn key, or a key of the
+    /// layout list's hold timer).
+    Key { index: usize, time: u32, emitted: u32 },
     /// On the list of layouts (on an entry, or between them).
     Menu { item: Option<usize> },
     /// Closed the list of layouts by touching beside it: nothing else.
@@ -107,6 +109,8 @@ pub struct Laptop {
     menu: Option<Menu>,
     /// The layout in force when the keys last showed it.
     group_seen: u32,
+    /// The Fn layer is held (the full deck's Fn key).
+    fn_held: bool,
 }
 
 /// duo-wc's state file of laptop mode's live settings:
@@ -149,6 +153,7 @@ impl Laptop {
             board: None,
             menu: None,
             group_seen: 0,
+            fn_held: false,
         }
     }
 }
@@ -226,9 +231,15 @@ impl DuoWc {
         }
     }
 
-    /// Change laptop mode's settings live (`laptop_auto`, `laptop_keys`).
-    pub fn set_laptop_config(&mut self, auto: Option<bool>, keys: Option<String>) -> anyhow::Result<()> {
-        if auto.is_none() && keys.is_none() {
+    /// Change laptop mode's settings live (`laptop_auto`, `laptop_keys`,
+    /// `laptop_deck`).
+    pub fn set_laptop_config(
+        &mut self,
+        auto: Option<bool>,
+        keys: Option<String>,
+        deck: Option<laptop::Deck>,
+    ) -> anyhow::Result<()> {
+        if auto.is_none() && keys.is_none() && deck.is_none() {
             return Ok(());
         }
         if let Some(keys) = keys {
@@ -245,6 +256,9 @@ impl DuoWc {
             info!(auto, "laptop mode by the posture");
             self.laptop_posture_changed();
         }
+        if let Some(deck) = deck {
+            self.set_laptop_deck(deck);
+        }
         if let Some(path) = state_path() {
             let written = path
                 .parent()
@@ -257,6 +271,31 @@ impl DuoWc {
         }
         self.events_dirty = true;
         Ok(())
+    }
+
+    /// Switch the keyboard panel's input deck (`laptop_deck`), live: every
+    /// finger's key, every latched modifier and the touchpad's held button
+    /// are let go before the geometry changes, so no key or button stays
+    /// down against a layout that is gone. The desk's windows, the seat's
+    /// layout and anything else are untouched.
+    pub fn set_laptop_deck(&mut self, deck: laptop::Deck) {
+        if self.laptop.config.deck == deck {
+            return;
+        }
+        info!(deck = deck.name(), "laptop mode: the input deck changes");
+        self.laptop.config.deck = deck;
+        if self.laptop_on() {
+            self.laptop_touch_cancel();
+            for ev in self.laptop.mods.release_all() {
+                self.laptop_emit(ev, 0);
+            }
+            self.laptop.layout = None;
+            self.laptop.gfx.forget("lt/");
+            self.laptop_prepare();
+            self.queue_redraw_all();
+        }
+        self.events_dirty = true;
+        crate::ipc::broadcast(self, &serde_json::json!({ "event": "laptop_deck", "deck": deck.name() }));
     }
 
     fn laptop_enter(&mut self, origin: Origin) -> anyhow::Result<()> {
@@ -281,6 +320,7 @@ impl DuoWc {
         self.laptop.keys = keys.clone();
         self.laptop.layout = None;
         self.laptop.menu = None;
+        self.laptop.fn_held = false;
         self.laptop.gfx.forget("lt/");
         self.laptop_move_to_desk();
         if self.active_output.as_deref() != Some(desk.as_str())
@@ -498,15 +538,17 @@ impl DuoWc {
         self.laptop_group().map(|g| g.form).unwrap_or_default()
     }
 
-    /// The keyboard panel's layout for its size and the layout in force now.
+    /// The keyboard panel's layout for its size, the layout in force and
+    /// the deck now.
     fn laptop_layout(&mut self) -> Option<&Layout> {
         let output = self.output_by_name(&self.laptop.keys)?;
         let g = self.space.output_geometry(&output)?;
         let size = (g.size.w as f64, g.size.h as f64);
         let form = self.laptop_form();
-        if self.laptop.layout.as_ref().map(|l| (l.size, l.form)) != Some((size, form)) {
-            debug!(w = size.0, h = size.1, iso = form.iso, "laptop keyboard laid out");
-            let layout = laptop::layout(size.0, size.1, form);
+        let deck = self.laptop.config.deck;
+        if self.laptop.layout.as_ref().map(|l| (l.size, l.form, l.deck)) != Some((size, form, deck)) {
+            debug!(w = size.0, h = size.1, iso = form.iso, deck = deck.name(), "laptop keyboard laid out");
+            let layout = laptop::layout(size.0, size.1, form, deck);
             if self.laptop.menu.is_some() {
                 let active = self.keyboard_active();
                 self.laptop.menu = Some(laptop::menu(&layout, &self.kbd.list, active));
@@ -614,14 +656,14 @@ impl DuoWc {
         let Some(layout) = self.laptop.layout.as_ref() else {
             return;
         };
-        let touch = if let Some(index) = layout.key_at(local.0, local.1) {
-            Touch::Key { index, time }
+        let key_at = layout.key_at(local.0, local.1);
+        let touch = if let Some(index) = key_at {
+            Touch::Key { index, time, emitted: 0 }
         } else if layout.on_touchpad(local.0, local.1) {
             Touch::Pad
         } else {
             Touch::Palm
         };
-        self.laptop.touches.insert(slot, touch);
         match touch {
             Touch::Key { index, .. } => {
                 // Typing: a tap's button waiting for a drag lets go first.
@@ -635,13 +677,16 @@ impl DuoWc {
                     .as_ref()
                     .and_then(|l| l.keys.get(index))
                     .is_some_and(|k| k.def.kind == Kind::Layout);
-                if is_layout {
+                let emitted = if is_layout {
                     self.laptop_arm_hold(slot, index, time);
+                    0
                 } else {
-                    self.laptop_key(index, true, time);
-                }
+                    self.laptop_key(index, true, time, 0)
+                };
+                self.laptop.touches.insert(slot, Touch::Key { index, time, emitted });
             }
             Touch::Pad => {
+                self.laptop.touches.insert(slot, touch);
                 self.laptop.pad_last.insert(slot, (local, time));
                 let outs = self.laptop.pad.down(slot, local, time);
                 for out in outs {
@@ -649,7 +694,9 @@ impl DuoWc {
                 }
                 self.pad_arm(crate::trackpad::PadId::Laptop, time);
             }
-            Touch::Menu { .. } | Touch::Dismiss | Touch::Palm => {}
+            Touch::Menu { .. } | Touch::Dismiss | Touch::Palm => {
+                self.laptop.touches.insert(slot, touch);
+            }
         }
         self.laptop_redraw();
     }
@@ -699,7 +746,7 @@ impl DuoWc {
             return false;
         };
         match touch {
-            Touch::Key { index, time: down } => {
+            Touch::Key { index, time: down, emitted } => {
                 if let Some(n) = self.laptop.pressed.get_mut(&index) {
                     *n -= 1;
                     if *n == 0 {
@@ -717,7 +764,9 @@ impl DuoWc {
                     }
                     // Tapped (held, it became the list): the next layout.
                     Some(Kind::Layout) => self.keyboard_next(),
-                    _ => self.laptop_key(index, false, time),
+                    _ => {
+                        self.laptop_key(index, false, time, emitted);
+                    }
                 }
             }
             Touch::Menu { item } => {
@@ -745,13 +794,14 @@ impl DuoWc {
     pub fn laptop_touch_cancel(&mut self) {
         let touches: Vec<Touch> = self.laptop.touches.drain().map(|(_, t)| t).collect();
         for touch in touches {
-            if let Touch::Key { index, .. } = touch {
-                self.laptop_key(index, false, 0);
+            if let Touch::Key { index, emitted, .. } = touch {
+                self.laptop_key(index, false, 0, emitted);
             }
         }
         self.laptop.menu = None;
         self.laptop.pressed.clear();
         self.laptop.pad_last.clear();
+        self.laptop.fn_held = false;
         let outs = self.laptop.pad.cancel();
         for out in outs {
             self.laptop_pad_apply(out, 0, 1.0);
@@ -766,14 +816,22 @@ impl DuoWc {
         }
     }
 
-    /// A key of the keyboard panel pressed or let go.
-    fn laptop_key(&mut self, index: usize, pressed: bool, time: u32) {
+    /// A key of the keyboard panel pressed or let go; `emitted` is what
+    /// the press sent (the release must send it back: the Fn layer may have
+    /// changed it). Returns what it sent the seat (0: nothing).
+    fn laptop_key(&mut self, index: usize, pressed: bool, time: u32, emitted: u32) -> u32 {
         let Some(def) = self.laptop.layout.as_ref().and_then(|l| l.keys.get(index)).map(|k| k.def.clone())
         else {
-            return;
+            return 0;
         };
         match def.kind {
-            Kind::Exit => {}
+            Kind::Exit | Kind::Layout => 0,
+            Kind::Fn => {
+                // Down: held. Up: held while another finger is on it still.
+                self.laptop.fn_held = pressed || self.laptop.pressed.contains_key(&index);
+                self.events_dirty = true;
+                0
+            }
             Kind::Mod(kind) => {
                 let evs = if pressed {
                     self.laptop.mods.mod_down(kind, def.code)
@@ -784,10 +842,16 @@ impl DuoWc {
                     self.laptop_emit(ev, time);
                 }
                 self.events_dirty = true;
+                def.code
             }
-            Kind::Layout => {}
-            Kind::Char | Kind::Key => {
-                let code = def.code;
+            Kind::Char | Kind::Key | Kind::Voice => {
+                let code = if emitted > 0 {
+                    emitted
+                } else if pressed && self.laptop.fn_held {
+                    laptop::fn_map(def.code)
+                } else {
+                    def.code
+                };
                 let latched_before = !self.laptop.mods.latched().is_empty();
                 let evs =
                     if pressed { self.laptop.mods.key_down(code) } else { self.laptop.mods.key_up(code) };
@@ -799,6 +863,7 @@ impl DuoWc {
                 {
                     self.events_dirty = true;
                 }
+                code
             }
         }
     }
@@ -818,7 +883,7 @@ impl DuoWc {
     fn laptop_arm_hold(&mut self, slot: u32, index: usize, down: u32) {
         let timer = Timer::from_duration(std::time::Duration::from_millis(laptop::LAYOUT_HOLD_MS as u64));
         let _ = self.loop_handle.insert_source(timer, move |_, _, state: &mut DuoWc| {
-            if let Some(Touch::Key { index: i, time }) = state.laptop.touches.get(&slot).copied() {
+            if let Some(Touch::Key { index: i, time, .. }) = state.laptop.touches.get(&slot).copied() {
                 if i == index && time == down && state.laptop_on() {
                     state.laptop_open_menu(slot, index);
                 }
@@ -881,7 +946,7 @@ impl DuoWc {
                 if l.form == form {
                     laptop::LayoutSummary::of(l, group)
                 } else {
-                    laptop::LayoutSummary::of(&laptop::layout(l.size.0, l.size.1, form), group)
+                    laptop::LayoutSummary::of(&laptop::layout(l.size.0, l.size.1, form, l.deck), group)
                 }
             })
         } else {
@@ -895,12 +960,14 @@ impl DuoWc {
             origin: self.laptop.on,
             auto: self.laptop.config.auto,
             keys_pref: self.laptop.config.keys.clone(),
+            deck: self.laptop.config.deck.name(),
             desk: on.then(|| self.laptop.desk.clone()),
             keys: on.then(|| self.laptop.keys.clone()),
             layout,
             shift: on && self.laptop.mods.active(laptop::ModKind::Shift),
             caps: on && caps,
             altgr,
+            fn_held: on && self.laptop.fn_held,
             latched: if on { self.laptop.mods.latched() } else { Vec::new() },
             menu: if on { self.laptop.menu.as_ref().map(laptop::MenuSummary::of) } else { None },
         }
@@ -1011,7 +1078,23 @@ fn key_elements(
         return Vec::new();
     };
     let latched = laptop.mods.latched();
-    let mut out = Vec::with_capacity(layout.keys.len() + 12);
+    let mut out = Vec::with_capacity(layout.keys.len() + 14);
+    if layout.strip.w > 0.0 {
+        out.push(laptop.gfx.rounded(
+            renderer,
+            "lt/strip",
+            RoundedBox {
+                rect: layout.strip,
+                radius: 12.0,
+                fill: white(0.04),
+                edge: white(0.11),
+                border: 1.0,
+                soft: 0.0,
+                invert: false,
+            },
+            scale,
+        ));
+    }
     if let Some(menu) = laptop.menu.clone() {
         // The list of layouts, in front of the keys: its entries (the one
         // in force in the accent colour, the configured ones brighter, the
@@ -1058,7 +1141,8 @@ fn key_elements(
         let on = match key.def.kind {
             Kind::Mod(kind) => latched.contains(&kind),
             Kind::Key => caps && key.def.code == laptop::code::CAPSLOCK,
-            Kind::Char | Kind::Exit | Kind::Layout => false,
+            Kind::Fn => laptop.fn_held,
+            Kind::Char | Kind::Exit | Kind::Layout | Kind::Voice => false,
         };
         let special = !matches!(key.def.kind, Kind::Char);
         let (fill, edge, border) = if pressed {
@@ -1079,12 +1163,22 @@ fn key_elements(
             scale,
         ));
     }
-    let (fill, edge) = if pad_touched { (white(0.08), white(0.22)) } else { (white(0.05), white(0.15)) };
-    out.push(laptop.gfx.rounded(
-        renderer,
-        "lt/pad",
-        RoundedBox { rect: layout.touchpad, radius: 18.0, fill, edge, border: 1.0, soft: 0.0, invert: false },
-        scale,
-    ));
+    if layout.touchpad.w > 0.0 {
+        let (fill, edge) = if pad_touched { (white(0.08), white(0.22)) } else { (white(0.05), white(0.15)) };
+        out.push(laptop.gfx.rounded(
+            renderer,
+            "lt/pad",
+            RoundedBox {
+                rect: layout.touchpad,
+                radius: 18.0,
+                fill,
+                edge,
+                border: 1.0,
+                soft: 0.0,
+                invert: false,
+            },
+            scale,
+        ));
+    }
     out
 }
