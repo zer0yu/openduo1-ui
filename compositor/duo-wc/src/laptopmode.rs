@@ -763,6 +763,19 @@ impl DuoWc {
                     }
                     // Tapped (held, it became the list): the next layout.
                     Some(Kind::Layout) => self.keyboard_next(),
+                    Some(Kind::Deck) => {
+                        let deck = match self.laptop.config.deck {
+                            laptop::Deck::Full => laptop::Deck::Touchpad,
+                            laptop::Deck::Touchpad => laptop::Deck::Full,
+                        };
+                        self.set_laptop_deck(deck);
+                    }
+                    Some(Kind::Ime) => {
+                        crate::ipc::broadcast(
+                            self,
+                            &serde_json::json!({ "event": "laptop_ime", "action": "cycle" }),
+                        );
+                    }
                     _ => {
                         self.laptop_key(index, false, time, emitted);
                     }
@@ -843,7 +856,7 @@ impl DuoWc {
             return 0;
         };
         match def.kind {
-            Kind::Exit | Kind::Layout => 0,
+            Kind::Exit | Kind::Layout | Kind::Deck | Kind::Ime => 0,
             Kind::Fn => {
                 // Down: held. Up: held while another finger is on it still.
                 self.laptop.fn_held = pressed || self.laptop.pressed.contains_key(&index);
@@ -1160,7 +1173,7 @@ fn key_elements(
             Kind::Mod(kind) => latched.contains(&kind),
             Kind::Key => caps && key.def.code == laptop::code::CAPSLOCK,
             Kind::Fn => laptop.fn_held,
-            Kind::Char | Kind::Exit | Kind::Layout | Kind::Voice => false,
+            Kind::Char | Kind::Exit | Kind::Layout | Kind::Voice | Kind::Deck | Kind::Ime => false,
         };
         let special = !matches!(key.def.kind, Kind::Char);
         let (fill, edge, border) = if pressed {

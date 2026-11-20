@@ -4,9 +4,9 @@
 import glob
 import os
 
-# What the strip names the engines it knows; a keyboard-* engine only
-# repeats what the strip's own layout cell says, so it shows nothing.
-IM_NAMES = {"wowtype": "WowType 拼音"}
+# What the strip names the engines it knows. `keyboard-us` is the plain
+# English engine in the strip button's cycle.
+IM_NAMES = {"keyboard-us": "English", "wowtype": "WowType 拼音"}
 
 # An engine's language mode (WowType's org.wowtype.Input1.Mode): the
 # "中/EN" half of the input state — the XKB layout cell is the other.
@@ -15,12 +15,26 @@ MODES = {"zh": "中", "en": "EN"}
 
 def im_display(name, mode=""):
     """The strip's text for an input method's unique name and mode."""
-    if not name or name.startswith("keyboard-"):
+    if not name:
         return ""
-    text = IM_NAMES.get(name, name)
+    if name.startswith("keyboard-") and name != "keyboard-us":
+        text = "Keyboard %s" % name[len("keyboard-") :].upper()
+    else:
+        text = IM_NAMES.get(name, name)
     if mode in MODES:
         text = "%s·%s" % (text, MODES[mode])
     return text
+
+
+def next_im(name, mode=""):
+    """The strip button's cycle: English keyboard -> WowType 中 ->
+    WowType EN -> English keyboard. An engine outside the cycle (a `rime`,
+    say) enters it at WowType 中."""
+    if name != "wowtype":
+        return "wowtype", "zh"
+    if mode == "zh":
+        return "wowtype", "en"
+    return "keyboard-us", ""
 
 
 def listening(outputs):
@@ -65,4 +79,4 @@ def voice_state(im, is_listening, has_model, wow_up=True, mic=True, fcitx_ok=Tru
     return "ready", ""
 
 
-__all__ = ["im_display", "listening", "mic_present", "model_present", "voice_state"]
+__all__ = ["im_display", "listening", "mic_present", "model_present", "next_im", "voice_state"]

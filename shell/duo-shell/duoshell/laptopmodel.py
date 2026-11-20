@@ -211,11 +211,12 @@ def menu_labels(state):
 def strip_labels(state, im="", voice=""):
     """[Label] for the input-deck toolbar above the board: the layout the
     board emits on the left (the XKB group, not the input method), the
-    input method in force in the middle (fcitx5 names it; a plain
-    keyboard-* engine leaves it blank — the layout cell already says it),
-    and on the right, next to the exit key, the voice input's dot: dim
-    while WowType stands ready, red while it records, amber when the
-    voice path is broken (the middle cell names why)."""
+    input method in force on the `ime` cap duo-wc hit-tests (a tap cycles
+    English -> WowType 中 -> WowType EN; the `deck` cap, `Pad`/`Full`, is
+    a normal key label), and between the deck switch and the exit key the
+    voice input's dot: dim while WowType stands ready, red while it
+    records, amber when the voice path is broken (the `ime` cell names
+    why)."""
     lt = summary(state)
     layout = lt.get("layout") if lt else None
     if not isinstance(layout, dict):
@@ -224,25 +225,36 @@ def strip_labels(state, im="", voice=""):
     if len(strip) != 4:
         return []
     sx, sy, _sw, sh = strip
-    exit_x = sx + strip[2]
-    for key in layout.get("keys") or []:
-        if key.get("kind") == "exit":
-            exit_x = min(exit_x, key.get("x", exit_x))
+    keys = layout.get("keys") or []
+    rects = {
+        k.get("kind"): (k.get("x", 0), k.get("y", sy), k.get("w", 0), k.get("h", sh)) for k in keys
+    }
+    exit_x = rects.get("exit", (sx + strip[2],))[0]
+    deck_x = rects.get("deck", (exit_x - 76,))[0]
     out = []
     group = (layout.get("group") or "").upper()
     if group:
-        out.append(Label("strip:layout", sx, sy, 120, sh, group, "", "strip-left", 0.36))
-    if im:
-        room = exit_x - 76 - (sx + 120)
+        im_x = rects.get("ime", (sx + 120,))[0]
+        out.append(
+            Label("strip:layout", sx, sy, max(0, im_x - sx - 6), sh, group, "", "strip-left", 0.36)
+        )
+    ime = rects.get("ime")
+    if ime:
+        # The IME text goes on the cap duo-wc hit-tests as the IME button.
+        out.append(
+            Label("strip:im", ime[0], ime[1], ime[2], ime[3], im or "IME", "", "strip-im", 0.36)
+        )
+    elif im:
+        room = deck_x - (sx + 120)
         if room > 40:
             out.append(Label("strip:im", sx + 120, sy, room, sh, im, "", "strip-im", 0.36))
     if voice in ("ready", "listening", "error"):
         out.append(
             Label(
                 "strip:voice",
-                exit_x - 76,
+                deck_x + rects.get("deck", (0, 0, 0))[2],
                 sy,
-                68,
+                max(0, exit_x - deck_x - rects.get("deck", (0, 0, 0))[2]),
                 sh,
                 "●",
                 "",

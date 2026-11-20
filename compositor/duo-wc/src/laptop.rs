@@ -58,6 +58,14 @@ pub const EXIT_HOLD_MS: u32 = 600;
 /// The exit affordance's width on the input deck's toolbar (the strip's
 /// right end).
 pub const EXIT_STRIP_W: f64 = 88.0;
+/// The layout cell's width at the strip's left.
+pub const STRIP_LEFT_W: f64 = 120.0;
+/// The voice indicator's room just left of Exit (a status, not a key).
+pub const VOICE_STRIP_W: f64 = 76.0;
+/// The deck switch's width.
+pub const DECK_STRIP_W: f64 = 96.0;
+/// Between the strip's controls.
+pub const STRIP_CONTROL_GAP: f64 = 6.0;
 
 /// The keyboard panel's input deck (OpenDuo1's two profiles).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
@@ -385,6 +393,10 @@ pub enum Kind {
     /// The voice key (Right Alt): a plain press/release, never latched
     /// ([`Mods`] is not involved), so a held push-to-talk ends at lift.
     Voice,
+    /// The strip's input-deck switch (`full` / `touchpad`).
+    Deck,
+    /// The strip's input-method switch (the shell talks to Fcitx5).
+    Ime,
 }
 
 /// Which part of its cell a key takes (the up and down arrows share one;
@@ -913,9 +925,27 @@ pub fn layout(w: f64, h: f64, form: Form, deck: Deck) -> Layout {
         }
         y += rh + if r == 0 { row0_gap } else { 0.0 };
     }
-    // Exit Laptop Mode lives on the toolbar, not on a keycap (Spec §45):
-    // the strip's rightmost room, its own held-to-exit cap.
+    // The strip's controls: the input method in the middle (the shell gets
+    // the tap and switches Fcitx5), the deck switch before the voice dot's
+    // room, and Exit at the right end (Spec §45: not on a keycap).
     let cell = Rect::new(strip.x + strip.w - EXIT_STRIP_W, strip.y, EXIT_STRIP_W, strip.h);
+    let deck_cell =
+        Rect::new(cell.x - VOICE_STRIP_W - STRIP_CONTROL_GAP - DECK_STRIP_W, strip.y, DECK_STRIP_W, strip.h);
+    let im_x = strip.x + STRIP_LEFT_W + STRIP_CONTROL_GAP;
+    let im_w = deck_cell.x - STRIP_CONTROL_GAP - im_x;
+    if im_w >= 48.0 {
+        let cell = Rect::new(im_x, strip.y, im_w, strip.h);
+        keys.push(Key {
+            def: KeyDef { id: "ime", code: 0, label: "", units: 0.0, kind: Kind::Ime, part: Part::Whole },
+            cell,
+            cap: cell.inset(1.0),
+        });
+    }
+    keys.push(Key {
+        def: KeyDef { id: "deck", code: 0, label: "", units: 0.0, kind: Kind::Deck, part: Part::Whole },
+        cell: deck_cell,
+        cap: deck_cell.inset(1.0),
+    });
     keys.push(Key {
         def: KeyDef { id: "exit", code: 0, label: "Exit", units: 0.0, kind: Kind::Exit, part: Part::Whole },
         cell,
@@ -1211,7 +1241,7 @@ pub struct KeySummary {
     pub altgr: String,
     /// What it types with the Fn layer held (drawn small; empty: itself).
     pub fnalt: String,
-    /// `key`, `mod`, `exit`, `layout`, `fn` or `voice`.
+    /// `key`, `mod`, `exit`, `layout`, `fn`, `voice`, `deck` or `ime`.
     pub kind: &'static str,
 }
 
@@ -1319,7 +1349,26 @@ impl LayoutSummary {
                 .keys
                 .iter()
                 .map(|k| {
+                    let kind = match k.def.kind {
+                        Kind::Mod(_) => "mod",
+                        Kind::Exit => "exit",
+                        Kind::Layout => "layout",
+                        Kind::Fn => "fn",
+                        Kind::Voice => "voice",
+                        Kind::Deck => "deck",
+                        Kind::Ime => "ime",
+                        Kind::Char | Kind::Key => "key",
+                    };
                     let (label, shift, altgr) = labels_of(&k.def, group);
+                    let label = if kind == "deck" {
+                        match layout.deck {
+                            Deck::Full => "Pad",
+                            Deck::Touchpad => "Full",
+                        }
+                        .to_owned()
+                    } else {
+                        label
+                    };
                     KeySummary {
                         id: k.def.id,
                         x: r1(k.cap.x),
@@ -1334,14 +1383,7 @@ impl LayoutSummary {
                         } else {
                             String::new()
                         },
-                        kind: match k.def.kind {
-                            Kind::Mod(_) => "mod",
-                            Kind::Exit => "exit",
-                            Kind::Layout => "layout",
-                            Kind::Fn => "fn",
-                            Kind::Voice => "voice",
-                            Kind::Char | Kind::Key => "key",
-                        },
+                        kind,
                     }
                 })
                 .collect(),
@@ -1421,7 +1463,9 @@ mod tests {
                 for k in row {
                     assert!(ids.insert(k.id), "{} twice", k.id);
                     match k.kind {
-                        Kind::Exit | Kind::Layout | Kind::Fn => assert_eq!(k.code, 0),
+                        Kind::Exit | Kind::Layout | Kind::Fn | Kind::Deck | Kind::Ime => {
+                            assert_eq!(k.code, 0)
+                        }
                         _ => assert!(k.code > 0, "{}", k.id),
                     }
                 }
@@ -1523,7 +1567,7 @@ mod tests {
             let l = layout(757.0, 538.0, Form { iso }, Deck::Touchpad);
             assert_eq!(
                 l.keys.len(),
-                rows(Form { iso }, Deck::Touchpad).iter().map(|r| r.len()).sum::<usize>() + 1 // the strip's exit
+                rows(Form { iso }, Deck::Touchpad).iter().map(|r| r.len()).sum::<usize>() + 3 // the strip's IME, deck and exit
             );
             assert!((l.board.y - (MARGIN + STRIP_H + STRIP_GAP)).abs() < 1e-9);
             assert!(l.touchpad.y >= l.board.y + l.board.h + SPACING - 1e-9);
@@ -1589,8 +1633,10 @@ mod tests {
     fn a_finger_hits_the_key_whose_cell_it_is_in() {
         let l = layout(757.0, 538.0, Form::default(), Deck::Touchpad);
         let at = |id: &str| l.keys[l.index_of(id).unwrap()].cap.center();
-        for id in ["ad01", "space", "enter", "shift_l", "f5", "up", "down", "left", "exit", "layout", "alt_r"]
-        {
+        for id in [
+            "ad01", "space", "enter", "shift_l", "f5", "up", "down", "left", "exit", "layout", "alt_r",
+            "ime", "deck",
+        ] {
             let (x, y) = at(id);
             assert_eq!(l.key_at(x, y).map(|i| l.keys[i].def.id), Some(id));
         }
@@ -1854,11 +1900,14 @@ mod tests {
         let s = LayoutSummary::of(&layout(757.0, 538.0, Form { iso: true }, Deck::Touchpad), b.group(0));
         assert_eq!(
             s.keys.len(),
-            rows(Form { iso: true }, Deck::Touchpad).iter().map(|r| r.len()).sum::<usize>() + 1 // the strip's exit
+            rows(Form { iso: true }, Deck::Touchpad).iter().map(|r| r.len()).sum::<usize>() + 3 // the strip's IME, deck and exit
         );
         assert_eq!(s.keys.iter().filter(|k| k.kind == "mod").count(), 6);
         assert_eq!(s.keys.iter().filter(|k| k.kind == "voice").count(), 1);
         assert_eq!(s.keys.iter().filter(|k| k.kind == "layout").count(), 1);
+        assert_eq!(s.keys.iter().filter(|k| k.kind == "ime").count(), 1);
+        assert_eq!(s.keys.iter().filter(|k| k.kind == "deck").count(), 1);
+        assert_eq!(s.keys.iter().find(|k| k.id == "deck").unwrap().label, "Full");
         let json = serde_json::to_value(&s).unwrap();
         assert_eq!(json["keys"][0]["id"], "esc");
         assert_eq!(json["touchpad"].as_array().unwrap().len(), 4);
@@ -1921,6 +1970,12 @@ mod tests {
         assert_eq!(exit.def.kind, Kind::Exit);
         assert!(exit.cell.y >= l.strip.y && exit.cell.y + exit.cell.h <= l.strip.y + l.strip.h);
         assert!(exit.cell.x + exit.cell.w <= l.strip.x + l.strip.w + 1e-9);
+        let deck = &l.keys[l.index_of("deck").unwrap()];
+        let ime = &l.keys[l.index_of("ime").unwrap()];
+        assert_eq!((deck.def.kind, ime.def.kind), (Kind::Deck, Kind::Ime));
+        assert!(ime.cell.x >= l.strip.x + STRIP_LEFT_W);
+        assert!(ime.cell.x + ime.cell.w < deck.cell.x);
+        assert!(deck.cell.x + deck.cell.w < exit.cell.x);
         assert!(l.index_of("fn").is_none());
         assert!((l.row_h - ((600.0 * 0.55 - 2.0 * MARGIN) / 6.0)).abs() < 1e-9);
         check_layout(&l, 800.0, 600.0);

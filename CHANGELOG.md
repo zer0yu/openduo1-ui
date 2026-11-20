@@ -29,6 +29,10 @@ Development state: `0.1.0-dev`. The first public release will be 0.1.0.
 - Own dual-screen Wayland compositor (Smithay): windows span or snap across the
   panels, laptop and desktop layouts, rotation, screen casting, idle inhibit,
   XWayland.
+- Laptop Mode input deck: the strip carries a `Pad`/`Full` button that swaps
+  the Full Keyboard and Keyboard + Touchpad decks live, and an input-method
+  cell that cycles the shell's `English keyboard → WowType 拼音·中 →
+  WowType 拼音·EN` cycle over Fcitx5/WowType D-Bus (`laptop_ime` IPC event).
 
 ### Shell & Settings
 - Touch-first home screen, app drawer, on-screen keyboard with word completion

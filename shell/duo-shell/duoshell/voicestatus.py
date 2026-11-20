@@ -226,6 +226,64 @@ class VoiceStatus:
             self.wow_up = False
         self._report("wowtype", mode, self.live, wow_up=self.wow_up)
 
+    # -- the strip's IME button -------------------------------------------------------
+
+    def cycle_im(self):
+        """One tap on the strip's input-method cell: English keyboard ->
+        WowType 中 -> WowType EN -> English keyboard (voicemodel.next_im)."""
+        self._bus()
+        if self.bus is None:
+            self.fcitx_ok = False
+            self._report(self.im, self.mode, self.live)
+            return
+        im, mode = voicemodel.next_im(self.im, self.mode)
+        self.bus.call(
+            FCITX_NAME,
+            FCITX_PATH,
+            FCITX_IFACE,
+            "SetCurrentIM",
+            GLib.Variant("(s)", (im,)),
+            None,
+            Gio.DBusCallFlags.NONE,
+            2000,
+            None,
+            self._im_set,
+            mode,
+        )
+
+    def _im_set(self, conn, res, mode):
+        try:
+            conn.call_finish(res)
+            self.fcitx_ok = True
+        except GLib.Error:
+            self.fcitx_ok = False
+            self._report(self.im, self.mode, self.live)
+            return
+        if mode:
+            conn.call(
+                WOWTYPE_NAME,
+                WOWTYPE_PATH,
+                WOWTYPE_IFACE,
+                "SetMode",
+                GLib.Variant("(s)", (mode,)),
+                GLib.VariantType.new("(s)"),
+                Gio.DBusCallFlags.NONE,
+                2000,
+                None,
+                self._mode_set,
+            )
+        else:
+            self._poll()
+
+    def _mode_set(self, conn, res):
+        try:
+            conn.call_finish(res)
+        except GLib.Error:
+            self.wow_up = False
+            self._report(self.im, self.mode, self.live, wow_up=False)
+            return
+        self._poll()
+
     def _report(self, im, mode, is_listening, wow_up=True):
         model = voicemodel.model_present(GLib.get_user_data_dir())
         state, reason = voicemodel.voice_state(

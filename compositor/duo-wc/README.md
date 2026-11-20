@@ -1641,7 +1641,11 @@ live one, `kbdlayout.rs` the seat's keyboard layouts.
   (`laptop::Auto`). It needs both panels (pose `dual`): any other pose ends
   it, and a `dual` pose in the posture may start it. The **Exit** affordance
   on the input deck's toolbar (right end of the strip, held 0.6 s) ends it
-  too. `laptop_auto`, `laptop_keys` and `laptop_deck` change live (`duoctl
+  too. The strip has two more controls of its own: the **IME cell** (a tap
+  broadcasts `laptop_ime` — duo-shell cycles fcitx5/WowType, duo-wc knows
+  nothing of input methods) and the **deck switch** (`Pad`/`Full`: a tap
+  runs `set_laptop_deck`, the same path as `duoctl set_laptop deck`).
+  `laptop_auto`, `laptop_keys` and `laptop_deck` change live (`duoctl
   set_laptop auto on keys DSI-1 deck touchpad`) and duo-wc keeps them in
   `$XDG_STATE_HOME/duo-wc/laptop` (over duo-wc.conf's `laptop_*`: an older
   duo-wc put back never meets a key it does not know in its config file).

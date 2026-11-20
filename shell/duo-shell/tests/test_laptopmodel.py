@@ -120,6 +120,34 @@ KEYS = [
     },
 ]
 
+# The strip's caps as duo-wc publishes them ([6, 118, 788, 36] panel):
+# the IME button after the layout cell's room, the deck switch before the
+# voice dot's room, Exit at the right end.
+STRIP_KEYS = [
+    {
+        "id": "ime",
+        "x": 132.0,
+        "y": 119.0,
+        "w": 384.0,
+        "h": 34.0,
+        "label": "",
+        "shift": "",
+        "altgr": "",
+        "kind": "ime",
+    },
+    {
+        "id": "deck",
+        "x": 524.0,
+        "y": 119.0,
+        "w": 94.0,
+        "h": 34.0,
+        "label": "Full",
+        "shift": "",
+        "altgr": "",
+        "kind": "deck",
+    },
+]
+
 MENU = {
     "rect": [100.0, 120.0, 500.0, 100.0],
     "items": [
@@ -172,7 +200,7 @@ def state(on=True, shift=False, caps=False, altgr=False, menu=None, strip=None):
             "h": 538.0,
             "group": "hu",
             "iso": True,
-            "keys": KEYS,
+            "keys": KEYS + (STRIP_KEYS if strip else []),
             "strip": strip,
             "touchpad": [181.0, 307.0, 393.0, 221.0],
         }
@@ -296,28 +324,40 @@ class Strip(unittest.TestCase):
         self.assertEqual(lm.strip_labels(state(on=False, strip=STRIP), "IM", "ready"), [])
 
     def test_the_layout_group_on_the_left(self):
-        (label,) = lm.strip_labels(state(strip=STRIP))
+        by_id = {l.key_id: l for l in lm.strip_labels(state(strip=STRIP))}
+        label = by_id["strip:layout"]
         self.assertEqual(label.main, "HU")
         self.assertEqual(label.kind, "strip-left")
         self.assertEqual((label.x, label.y), (6.0, 118.0))
+        self.assertLess(label.x + label.w, by_id["strip:im"].x)
+        # An engine name that has not come in yet still leaves a target.
+        self.assertEqual(by_id["strip:im"].main, "IME")
 
-    def test_the_input_method_between_layout_and_voice(self):
-        labels = lm.strip_labels(state(strip=STRIP), "WowType 拼音", "ready")
+    def test_the_input_method_on_its_button(self):
+        labels = lm.strip_labels(state(strip=STRIP), "WowType 拼音·中", "ready")
         by_id = {l.key_id: l for l in labels}
         im = by_id["strip:im"]
-        self.assertEqual(im.main, "WowType 拼音")
-        self.assertEqual(im.x, 126.0)
-        # The voice dot sits just left of the exit key (x 700 in KEYS).
+        self.assertEqual(im.main, "WowType 拼音·中")
+        # On the cap duo-wc hit-tests as the IME button.
+        self.assertEqual((im.x, im.y, im.w, im.h), (132.0, 119.0, 384.0, 34.0))
+        # The voice dot sits between the deck switch and the exit key.
         voice = by_id["strip:voice"]
         self.assertEqual(voice.main, "●")
         self.assertEqual(voice.kind, "voice-ready")
-        self.assertLess(voice.x + voice.w, 700.0)
-        self.assertEqual(im.x + im.w, voice.x)
+        self.assertGreaterEqual(voice.x, 524.0 + 94.0)
+        self.assertLessEqual(voice.x + voice.w, 700.0)
+
+    def test_the_deck_switch_is_a_cap_label(self):
+        by_id = {l.key_id: l for l in lm.labels(state(strip=STRIP))}
+        self.assertEqual((by_id["deck"].main, by_id["deck"].kind), ("Full", "deck"))
 
     def test_the_voice_dot_only_in_its_states(self):
         live = {l.key_id: l for l in lm.strip_labels(state(strip=STRIP), "", "listening")}
         self.assertEqual(live["strip:voice"].kind, "voice-live")
-        self.assertEqual(lm.strip_labels(state(strip=STRIP), "", "")[-1].key_id, "strip:layout")
+        self.assertNotIn(
+            "strip:voice",
+            {l.key_id for l in lm.strip_labels(state(strip=STRIP), "", "")},
+        )
         self.assertNotIn(
             "strip:voice",
             {l.key_id for l in lm.strip_labels(state(strip=STRIP), "", "off")},

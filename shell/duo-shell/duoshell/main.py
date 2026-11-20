@@ -1238,6 +1238,9 @@ class Shell:
             self.pen_button.pressed(message)
         elif event == "keyboard_layout_added":
             self.keyboard_layout_added(message)
+        elif event == "laptop_ime":
+            # The input deck's IME cell: the shell owns fcitx5/WowType.
+            self._voice().cycle_im()
         elif event == "ring_silence":
             # duo-wc's power key, pressed while a call rang aloud: silenced
             # (the screen stayed as it was; duo-wc's ring is silent now).

@@ -325,13 +325,15 @@ layouts Hungarian + English, completion on).
   under it; redrawn only when what it shows changes
   (`laptopmodel.signature`: the layout, Shift, Caps Lock, AltGr, the list).
 - **The deck's strip** (`laptopmodel.strip_labels`, `voicestatus.py`,
-  `voicemodel.py`; 2026-11-19): the row above the keys — the XKB group in
-  force on the left, the focused input method in the middle (a plain
-  `keyboard-*` engine leaves it empty; WowType gets its language mode
-  from `org.wowtype.Input1.Mode`: `WowType 拼音·中`/`·EN`), a voice dot by
-  the Exit control: grey for ready, red while an `fcitx5` capture stream
-  exists (the voice key held), amber for an error the strip then names
-  (Fcitx5 unreachable, WowType not answering, no speech model under
+  `voicemodel.py`; 2026-11-19, buttons 2026-11-20): the row above the keys
+  — the XKB group in force on the left, the focused input method on the
+  **IME cap** (a real duo-wc hitbox; a tap makes duo-wc broadcast
+  `laptop_ime` and the shell calls `SetCurrentIM`/`SetMode`, cycling
+  English -> `WowType 拼音·中` -> `WowType 拼音·EN`), the **deck switch**
+  cap (`Pad`/`Full`, tapped it swaps `laptop_deck`), a voice dot between
+  it and the Exit control: grey for ready, red while an `fcitx5` capture
+  stream exists (the voice key held), amber for an error the IME cell then
+  names (Fcitx5 unreachable, WowType not answering, no speech model under
   `XDG_DATA_HOME/wowtype/wtlocal/*.onnx*`, no real microphone in
   `pactl`'s sources). WowType's bus surface has no transcribing or
   recognition-failed signal; only what PipeWire and the two bus names
