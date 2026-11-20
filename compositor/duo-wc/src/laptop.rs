@@ -831,40 +831,60 @@ pub const SPACING: f64 = 14.0;
 pub const STRIP_H: f64 = 36.0;
 /// Between the strip and the keys (the full deck).
 pub const STRIP_GAP: f64 = 8.0;
+/// The full deck's function row's height (logical px) — slimmer than the
+/// letter rows, as on a laptop (spec: 44–54).
+pub const F_ROW_H: f64 = 48.0;
+/// The gap under it, like a laptop's break after the F row (logical px).
+pub const F_ROW_GAP: f64 = 14.0;
+/// The letter rows' height band (logical px) — spec: 62–74.
+pub const ROW_H_MIN: f64 = 62.0;
+/// Its top.
+pub const ROW_H_MAX: f64 = 74.0;
 
 /// The keyboard panel laid out for a panel of `w` x `h` logical px as it
 /// reads, for the deck `deck`: the compact deck keeps the keys at the top
 /// (along the hinge in landscape, at the bottom in portrait) and the
-/// touchpad over the rest; the full deck drops the touchpad, keeps a
-/// candidate/accessory strip at the top and grows the keys into the room.
+/// touchpad over the rest; the full deck drops the touchpad, anchors the
+/// keys to the panel's bottom edge in laptop proportions (a slimmer
+/// function row, a gap under it, the spec's letter-row heights) and puts
+/// the candidate/accessory strip right above the board — the room left
+/// stays above it, the keys are never stretched into tall rectangles.
 pub fn layout(w: f64, h: f64, form: Form, deck: Deck) -> Layout {
     let landscape = w >= h;
     let unit = (w - 2.0 * MARGIN) / ROW_UNITS;
     let rows_n = ROW_COUNT as f64;
     let full = deck == Deck::Full;
-    let (row_h, board_y, strip) = if landscape {
-        if full {
-            let strip = Rect::new(MARGIN, MARGIN, w - 2.0 * MARGIN, STRIP_H);
-            let board_y = MARGIN + STRIP_H + STRIP_GAP;
-            (((h - board_y - MARGIN) / rows_n).clamp(60.0, 96.0), board_y, strip)
-        } else {
-            (((h * 0.55 - 2.0 * MARGIN) / rows_n).clamp(30.0, 56.0), MARGIN, Rect::new(0.0, 0.0, 0.0, 0.0))
-        }
-    } else if full {
-        let strip = Rect::new(MARGIN, MARGIN, w - 2.0 * MARGIN, STRIP_H);
-        let board_y = MARGIN + STRIP_H + STRIP_GAP;
-        (((h - board_y - MARGIN) / rows_n).clamp(56.0, 96.0), board_y, strip)
+    // (height of the function row, height of the letter rows, the gap after
+    // the function row, where the board's top is). The full deck keeps the
+    // spec's proportions (the F row slimmer than the letters, a gap under
+    // it) and anchors at the bottom edge like a real laptop's keyboard
+    // rather than stretching every key into a tall rectangle; the room left
+    // stays above the strip. The compact deck is unchanged: even rows at
+    // the top, the touchpad below.
+    let (row0_h, row_h, row0_gap, board_top) = if full {
+        let free = h - STRIP_H - STRIP_GAP - F_ROW_H - F_ROW_GAP - 2.0 * MARGIN;
+        (F_ROW_H, (free / (rows_n - 1.0)).clamp(ROW_H_MIN, ROW_H_MAX), F_ROW_GAP, 0.0)
+    } else if landscape {
+        let rh = ((h * 0.55 - 2.0 * MARGIN) / rows_n).clamp(30.0, 56.0);
+        (rh, rh, 0.0, MARGIN)
     } else {
-        (((h * 0.40 - 2.0 * MARGIN) / rows_n).clamp(30.0, 52.0), 0.0, Rect::new(0.0, 0.0, 0.0, 0.0))
+        let rh = ((h * 0.40 - 2.0 * MARGIN) / rows_n).clamp(30.0, 52.0);
+        (rh, rh, 0.0, 0.0)
     };
-    let board_h = row_h * rows_n;
-    // Portrait keeps the board at the panel's bottom (the hands); any room
-    // the row height cap leaves stays above it, under the strip.
-    let board_y = if !landscape { h - MARGIN - board_h } else { board_y };
+    let board_h = row0_h + row0_gap + row_h * (rows_n - 1.0);
+    // Portrait keeps the board at the panel's bottom (the hands); so does
+    // the full deck in either orientation.
+    let board_y = if !landscape || full { h - MARGIN - board_h } else { board_top };
     let board = Rect::new(MARGIN, board_y, unit * ROW_UNITS, board_h);
+    let strip = if full {
+        Rect::new(MARGIN, (board_y - STRIP_GAP - STRIP_H).max(MARGIN), w - 2.0 * MARGIN, STRIP_H)
+    } else {
+        Rect::new(0.0, 0.0, 0.0, 0.0)
+    };
     let mut keys = Vec::new();
+    let mut y = board_y;
     for (r, row) in rows(form, deck).into_iter().enumerate() {
-        let y = board_y + r as f64 * row_h;
+        let rh = if r == 0 { row0_h } else { row_h };
         let mut x = MARGIN;
         let mut last_w = 0.0;
         for def in row {
@@ -872,10 +892,10 @@ pub fn layout(w: f64, h: f64, form: Form, deck: Deck) -> Layout {
             // under the up arrow).
             let (cx, cw) = if def.units == 0.0 { (x - last_w, last_w) } else { (x, def.units * unit) };
             let cell = match def.part {
-                Part::Whole => Rect::new(cx, y, cw, row_h),
-                Part::Tall => Rect::new(cx, y, cw, 2.0 * row_h),
-                Part::Top => Rect::new(cx, y, cw, row_h / 2.0),
-                Part::Bottom => Rect::new(cx, y + row_h / 2.0, cw, row_h / 2.0),
+                Part::Whole => Rect::new(cx, y, cw, rh),
+                Part::Tall => Rect::new(cx, y, cw, 2.0 * rh),
+                Part::Top => Rect::new(cx, y, cw, rh / 2.0),
+                Part::Bottom => Rect::new(cx, y + rh / 2.0, cw, rh / 2.0),
             };
             let half = GAP / 2.0;
             let cap = match def.part {
@@ -889,6 +909,7 @@ pub fn layout(w: f64, h: f64, form: Form, deck: Deck) -> Layout {
             }
             keys.push(Key { def, cell, cap });
         }
+        y += rh + if r == 0 { row0_gap } else { 0.0 };
     }
     let touchpad = if full {
         Rect::new(0.0, 0.0, 0.0, 0.0)
@@ -1834,24 +1855,30 @@ mod tests {
     }
 
     #[test]
-    fn the_full_keyboard_takes_the_whole_panel() {
+    fn the_full_keyboard_sits_at_the_bottom_in_laptop_proportions() {
         for iso in [false, true] {
             // A Surface Duo 1 panel: 1350 x 1800 at scale 2.25.
             let l = layout(800.0, 600.0, Form { iso }, Deck::Full);
             // No touchpad at all: no surface, no touch region.
             assert_eq!(l.touchpad.w, 0.0);
             assert!(!l.on_touchpad(400.0, 550.0));
-            // The candidate strip tops the panel, the keys fill the rest.
-            assert_eq!([l.strip.x, l.strip.y], [MARGIN, MARGIN]);
-            assert!((l.strip.w - (800.0 - 2.0 * MARGIN)).abs() < 1e-9);
-            assert!((l.board.y - (MARGIN + STRIP_H + STRIP_GAP)).abs() < 1e-9);
+            // The board hugs the bottom edge, the strip right above it;
+            // the room left is the open area over the strip — the keys are
+            // never stretched to fill it.
             assert!((l.board.y + l.board.h - (600.0 - MARGIN)).abs() < 1e-9);
+            assert!((l.strip.y + l.strip.h - (l.board.y - STRIP_GAP)).abs() < 1e-9);
+            assert!((l.strip.w - (800.0 - 2.0 * MARGIN)).abs() < 1e-9);
+            assert!(l.strip.y > MARGIN, "the spec's heights leave room above");
             check_layout(&l, 800.0, 600.0);
-            // Big keys: spec target 50-58 wide, and the spec's room for
-            // the height is the whole panel.
+            // The spec's proportions: the letter rows in their band, the
+            // function row slimmer with the laptop's gap under it.
+            assert!(l.row_h >= 62.0 && l.row_h <= 74.0, "{:?}", l.row_h);
+            let esc = &l.keys[l.index_of("esc").unwrap()];
+            assert!((esc.cell.h - F_ROW_H).abs() < 1e-9, "{:?}", esc.cell);
+            let one = &l.keys[l.index_of("ae01").unwrap()];
+            assert!((one.cell.y - (esc.cell.y + esc.cell.h + F_ROW_GAP)).abs() < 1e-9);
             let q = &l.keys[l.index_of("ad01").unwrap()];
             assert!(q.cap.w >= 44.0 && q.cap.w <= 60.0, "{:?}", q.cap);
-            assert!(l.row_h >= 80.0, "{:?}", l.row_h);
             // Its own Fn key; the voice key is Right Ctrl, no modifier.
             assert_eq!(l.keys[l.index_of("fn").unwrap()].def.kind, Kind::Fn);
             assert_eq!(l.keys[l.index_of("ctrl_r").unwrap()].def.kind, Kind::Voice);
@@ -1862,8 +1889,10 @@ mod tests {
     fn the_full_keyboard_in_portrait() {
         let l = layout(600.0, 800.0, Form::default(), Deck::Full);
         assert_eq!(l.touchpad.w, 0.0);
-        assert_eq!([l.strip.x, l.strip.y], [MARGIN, MARGIN]);
+        // Bottom-anchored here too: the keys and their strip keep the same
+        // size and stay by the hands.
         assert!((l.board.y + l.board.h - (800.0 - MARGIN)).abs() < 1e-9);
+        assert!((l.strip.y + l.strip.h - (l.board.y - STRIP_GAP)).abs() < 1e-9);
         check_layout(&l, 600.0, 800.0);
     }
 
