@@ -209,7 +209,10 @@ notifications, dock, lock screen client, the overview's card labels) is
   was touched last; touching the keyboard itself does not count), over the
   spanning window, which keeps its full height: its area leaves the keyboard's
   zone out (`zone_without_osk`, `layout::zone`), so the other panel no longer
-  loses a strip to an empty background.
+  loses a strip to an empty background. **In the P3 dual-landscape pose**
+  (exactly two lit panel outputs, both landscape, vertically stacked) the same
+  keyboard is the Companion Keyboard: `companion_output()` puts it on the
+  panel opposite the field, still without laptop mode's deck or touchpad.
 - **A tap beside the text field puts the keyboard away** (`oskleave.rs`
   pure, `textspy.rs` live, `osk_leave = on`; 2026-11-08). duo-wc
   dispatches `zwp_text_input_v3` itself, noting each text input's enable,
@@ -1618,7 +1621,7 @@ booted on it yet). Covered by unit tests: the settings and their file, the
 sources, the fit, the state, the requests' privilege; the shell's
 question, tile and desk rules (shell/duo-shell tests).
 
-### Laptop mode (2026-11-13, not yet on hardware)
+### Laptop mode (2026-11-13; device-tested on Duo 1 2026-11-20)
 
 The owner's idea: the phone as a laptop without any display plugged in.
 One panel is a **desk** (floating windows, a taskbar, a pointer, still a
@@ -1636,12 +1639,19 @@ live one, `kbdlayout.rs` the seat's keyboard layouts.
   laptop mode off again, but only when the posture had turned it on; turned
   off by hand in the posture it stays off until the posture is left
   (`laptop::Auto`). It needs both panels (pose `dual`): any other pose ends
-  it, and a `dual` pose in the posture may start it. The exit key on the
-  keyboard (top right, held 0.6 s) ends it too. `laptop_auto` and
-  `laptop_keys` change live (`duoctl set_laptop auto on keys DSI-1`) and
-  duo-wc keeps them in `$XDG_STATE_HOME/duo-wc/laptop` (over duo-wc.conf's
-  `laptop_*`: an older duo-wc put back never meets a key it does not know
-  in its config file).
+  it, and a `dual` pose in the posture may start it. The **Exit** affordance
+  on the input deck's toolbar (right end of the strip, held 0.6 s) ends it
+  too. `laptop_auto`, `laptop_keys` and `laptop_deck` change live (`duoctl
+  set_laptop auto on keys DSI-1 deck touchpad`) and duo-wc keeps them in
+  `$XDG_STATE_HOME/duo-wc/laptop` (over duo-wc.conf's `laptop_*`: an older
+  duo-wc put back never meets a key it does not know in its config file).
+- **Two input-deck profiles**: `full` (the default: the keyboard fills the
+  panel, `layout.touchpad` is `[0,0,0,0]`) and `touchpad` (the compact
+  keyboard plus the touchpad). Duo Settings > Laptop mode writes the same
+  setting; switching is live and does not restart the compositor. Before a
+  profile switch, laptop exit or relayout, `laptop_release_keys()` emits
+  releases for the held keys, force-releases latched modifiers and clears
+  the touch/Fn state, so a cancelled touch cannot leave a stuck key.
 - **Which panel is the keyboard** (`laptop::panels`): the lower one when
   both panels are turned alike to landscape (duo-posed turns them together;
   90 lays DSI-1 out on top of DSI-2, 270 DSI-2 on top: the lower panel is
