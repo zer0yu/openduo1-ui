@@ -3137,6 +3137,34 @@ impl DuoWc {
             .or_else(|| self.active_output())
     }
 
+    /// In P3 dual landscape (two landscape panels stacked vertically), the
+    /// companion keyboard lives on the other panel. Anything else keeps the
+    /// keyboard with the field.
+    fn companion_output(&self, field: &Output) -> Option<Output> {
+        let panels: Vec<Output> = self
+            .outputs
+            .iter()
+            .filter(|o| {
+                crate::extout::is_panel(&o.name()) && self.pose.in_use(&o.name()) && self.is_lit(&o.name())
+            })
+            .cloned()
+            .collect();
+        if panels.len() != 2 || !panels.contains(field) {
+            return None;
+        }
+        let geometries: Vec<_> =
+            panels.iter().map(|o| self.space.output_geometry(o)).collect::<Option<_>>()?;
+        if !geometries.iter().all(|g| g.size.w > g.size.h) {
+            return None;
+        }
+        let dx = (geometries[0].loc.x - geometries[1].loc.x).abs();
+        let dy = (geometries[0].loc.y - geometries[1].loc.y).abs();
+        if dy <= dx {
+            return None;
+        }
+        panels.into_iter().find(|o| o != field)
+    }
+
     /// Where an on-screen keyboard belongs: with the keyboard focus, on a lit
     /// panel the pose uses. A spanning window covers both panels: there the
     /// keyboard goes on the panel the text field is NOT on (the one touched
@@ -3159,6 +3187,11 @@ impl DuoWc {
                 .find(|o| Some(o.name()) != field);
             if other.is_some() {
                 return other;
+            }
+        }
+        if let Some(field) = self.keyboard_output().filter(|o| self.pose.in_use(&o.name())) {
+            if let Some(other) = self.companion_output(&field) {
+                return Some(other);
             }
         }
         // Typing on an external display: the keyboard on a lit panel
