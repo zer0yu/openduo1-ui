@@ -113,6 +113,10 @@ def label_for(key, shift=False, caps=False, altgr=False):
     elif kind == "exit":
         main, corner = label, "×"
         size = 0.46
+    elif kind == "voice":
+        # The WowType key (Right Alt): the mic's dot over its own label.
+        main, corner = label, "●"
+        size = 0.30
     elif kind == "layout":
         # The layout in force (HU, US); held, the list of layouts.
         main = label

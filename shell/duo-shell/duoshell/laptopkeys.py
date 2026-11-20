@@ -24,7 +24,13 @@ NAMESPACE = "duo-laptop-keys"
 MAIN = (0.93, 0.94, 0.96)
 CORNER = (0.60, 0.63, 0.68)
 ACCENT = (0.80, 0.88, 1.0)
-COLOURS = {"layout": ACCENT, "menu-active": (1.0, 1.0, 1.0), "menu": MAIN, "menu-add": CORNER}
+COLOURS = {
+    "layout": ACCENT,
+    "menu-active": (1.0, 1.0, 1.0),
+    "menu": MAIN,
+    "menu-add": CORNER,
+    "voice": (0.95, 0.55, 0.45),
+}
 
 
 class LaptopKeys(Gtk.Window):
@@ -111,7 +117,7 @@ class LaptopKeys(Gtk.Window):
                 PangoCairo.show_layout(ctx, layout)
             if label.corner:
                 layout = layout_of(label.corner, label.h * 0.24, bold=False)
-                ctx.set_source_rgb(*CORNER)
+                ctx.set_source_rgb(*COLOURS.get(label.kind, CORNER))
                 ctx.move_to(label.x + 4, label.y + 1)
                 PangoCairo.show_layout(ctx, layout)
             if label.third:
