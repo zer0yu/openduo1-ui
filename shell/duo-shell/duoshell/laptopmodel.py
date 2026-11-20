@@ -208,6 +208,50 @@ def menu_labels(state):
     return out
 
 
+def strip_labels(state, im="", voice=""):
+    """[Label] for the input-deck toolbar above the board: the layout the
+    board emits on the left (the XKB group, not the input method), the
+    input method in force in the middle (fcitx5 names it; a plain
+    keyboard-* engine leaves it blank — the layout cell already says it),
+    and on the right, next to the exit key, the voice input's dot: dim
+    while WowType stands ready, red while it records."""
+    lt = summary(state)
+    layout = lt.get("layout") if lt else None
+    if not isinstance(layout, dict):
+        return []
+    strip = layout.get("strip") or []
+    if len(strip) != 4:
+        return []
+    sx, sy, _sw, sh = strip
+    exit_x = sx + strip[2]
+    for key in layout.get("keys") or []:
+        if key.get("kind") == "exit":
+            exit_x = min(exit_x, key.get("x", exit_x))
+    out = []
+    group = (layout.get("group") or "").upper()
+    if group:
+        out.append(Label("strip:layout", sx, sy, 120, sh, group, "", "strip-left", 0.36))
+    if im:
+        room = exit_x - 76 - (sx + 120)
+        if room > 40:
+            out.append(Label("strip:im", sx + 120, sy, room, sh, im, "", "strip-im", 0.36))
+    if voice in ("ready", "listening"):
+        out.append(
+            Label(
+                "strip:voice",
+                exit_x - 76,
+                sy,
+                68,
+                sh,
+                "●",
+                "",
+                "voice-live" if voice == "listening" else "voice-ready",
+                0.44,
+            )
+        )
+    return out
+
+
 def signature(state):
     """Equal when nothing the labels show changed."""
     lt = summary(state)

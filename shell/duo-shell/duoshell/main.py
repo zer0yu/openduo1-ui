@@ -44,6 +44,8 @@ from . import (  # noqa: E402
     status,
     system,
     trust,
+    voicemodel,
+    voicestatus,
     wc,
 )  # noqa: E402
 from .androidstart import AndroidStart  # noqa: E402
@@ -83,6 +85,8 @@ class Shell:
         self.overview_labels = {}
         # Laptop mode's key labels, by panel (laptopkeys).
         self.laptop_keys = {}
+        # The strip's input method / voice state (voicestatus, laptop mode only).
+        self.voice = None
         # A desk's taskbar and app menu, by output (deskmodel).
         self.taskbars = {}
         self.desk_menus = {}
@@ -630,7 +634,16 @@ class Shell:
 
     def sync_laptop(self):
         """The labels on laptop mode's keyboard panel (duo-wc draws the caps)."""
-        laptopkeys.sync(self, self.wc_state, self.laptop_keys_for)
+        if self.voice is None:
+            self.voice = voicestatus.VoiceStatus(self.voice_changed)
+        strip = (voicemodel.im_display(self.voice.im, self.voice.mode), self.voice.state)
+        laptopkeys.sync(self, self.wc_state, self.laptop_keys_for, strip)
+        self.voice.set_enabled(laptopmodel.keys_panel(self.wc_state) is not None)
+
+    def voice_changed(self, *_args):
+        """The strip's input method or voice dot changed: redraw the keys
+        panel's labels."""
+        self.sync_laptop()
 
     # -- a desk: an external display, laptop mode's desk panel (deskmodel) -------------
 

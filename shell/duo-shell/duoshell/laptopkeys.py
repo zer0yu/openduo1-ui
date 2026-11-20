@@ -30,6 +30,10 @@ COLOURS = {
     "menu": MAIN,
     "menu-add": CORNER,
     "voice": (0.95, 0.55, 0.45),
+    "strip-left": ACCENT,
+    "strip-im": MAIN,
+    "voice-ready": CORNER,
+    "voice-live": (0.98, 0.30, 0.24),
 }
 
 
@@ -68,12 +72,16 @@ class LaptopKeys(Gtk.Window):
         if surface is not None:
             surface.set_input_region(cairo.Region())
 
-    def show_labels(self, state):
-        sig = laptopmodel.signature(state)
+    def show_labels(self, state, strip=("", "")):
+        sig = (laptopmodel.signature(state), strip)
         if sig == self.shown and self.get_visible():
             return
         self.shown = sig
-        self.labels = laptopmodel.labels(state) + laptopmodel.menu_labels(state)
+        self.labels = (
+            laptopmodel.labels(state)
+            + laptopmodel.menu_labels(state)
+            + laptopmodel.strip_labels(state, *strip)
+        )
         self.area.queue_draw()
         self.present()
 
@@ -131,10 +139,11 @@ class LaptopKeys(Gtk.Window):
                 PangoCairo.show_layout(ctx, layout)
 
 
-def sync(shell, state, make):
+def sync(shell, state, make, strip=("", "")):
     """Show the labels on laptop mode's keyboard panel, hide them
     elsewhere. `make(name)` gives a panel's LaptopKeys (made when first
-    needed)."""
+    needed); `strip` is (the input method's name, the voice state) for
+    the toolbar's cells."""
     keys = laptopmodel.keys_panel(state)
     for name, surface in list(shell.laptop_keys.items()):
         if name != keys:
@@ -142,7 +151,7 @@ def sync(shell, state, make):
     if keys:
         surface = make(keys)
         if surface is not None:
-            surface.show_labels(state)
+            surface.show_labels(state, strip)
 
 
 __all__ = ["LaptopKeys", "sync", "NAMESPACE"]

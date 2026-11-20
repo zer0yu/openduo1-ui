@@ -157,7 +157,7 @@ MENU = {
 }
 
 
-def state(on=True, shift=False, caps=False, altgr=False, menu=None):
+def state(on=True, shift=False, caps=False, altgr=False, menu=None, strip=None):
     lt = {
         "on": on,
         "desk": "DSI-1" if on else None,
@@ -173,6 +173,7 @@ def state(on=True, shift=False, caps=False, altgr=False, menu=None):
             "group": "hu",
             "iso": True,
             "keys": KEYS,
+            "strip": strip,
             "touchpad": [181.0, 307.0, 393.0, 221.0],
         }
         if on
@@ -284,6 +285,43 @@ class Menu(unittest.TestCase):
         self.assertNotIn("ab04", ids)
         self.assertIn("esc", ids)
         self.assertIn("layout", ids)
+
+
+STRIP = [6.0, 118.0, 788.0, 36.0]
+
+
+class Strip(unittest.TestCase):
+    def test_nothing_without_a_strip_or_when_off(self):
+        self.assertEqual(lm.strip_labels(state(), "IM", "ready"), [])
+        self.assertEqual(lm.strip_labels(state(on=False, strip=STRIP), "IM", "ready"), [])
+
+    def test_the_layout_group_on_the_left(self):
+        (label,) = lm.strip_labels(state(strip=STRIP))
+        self.assertEqual(label.main, "HU")
+        self.assertEqual(label.kind, "strip-left")
+        self.assertEqual((label.x, label.y), (6.0, 118.0))
+
+    def test_the_input_method_between_layout_and_voice(self):
+        labels = lm.strip_labels(state(strip=STRIP), "WowType 拼音", "ready")
+        by_id = {l.key_id: l for l in labels}
+        im = by_id["strip:im"]
+        self.assertEqual(im.main, "WowType 拼音")
+        self.assertEqual(im.x, 126.0)
+        # The voice dot sits just left of the exit key (x 700 in KEYS).
+        voice = by_id["strip:voice"]
+        self.assertEqual(voice.main, "●")
+        self.assertEqual(voice.kind, "voice-ready")
+        self.assertLess(voice.x + voice.w, 700.0)
+        self.assertEqual(im.x + im.w, voice.x)
+
+    def test_the_voice_dot_only_in_its_states(self):
+        live = {l.key_id: l for l in lm.strip_labels(state(strip=STRIP), "", "listening")}
+        self.assertEqual(live["strip:voice"].kind, "voice-live")
+        self.assertEqual(lm.strip_labels(state(strip=STRIP), "", "")[-1].key_id, "strip:layout")
+        self.assertNotIn(
+            "strip:voice",
+            {l.key_id for l in lm.strip_labels(state(strip=STRIP), "", "off")},
+        )
 
 
 if __name__ == "__main__":
