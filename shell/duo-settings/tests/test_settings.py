@@ -419,6 +419,8 @@ class Helper(unittest.TestCase):
         self.assertEqual(helper.laptop_request(["toggle"]), {"laptop": "toggle"})
         self.assertEqual(helper.laptop_request(["auto", "off"]), {"auto": "off"})
         self.assertEqual(helper.laptop_request(["keys", "DSI-1"]), {"keys": "DSI-1"})
+        self.assertEqual(helper.laptop_request(["deck", "full"]), {"deck": "full"})
+        self.assertEqual(helper.laptop_request(["deck", "touchpad"]), {"deck": "touchpad"})
         for bad in (
             [],
             ["maybe"],
@@ -426,6 +428,8 @@ class Helper(unittest.TestCase):
             ["auto", "yes"],
             ["on", "off"],
             ["keys", "DSI-1", "x"],
+            ["deck"],
+            ["deck", "half"],
         ):
             self.assertIsNone(helper.laptop_request(bad), bad)
 

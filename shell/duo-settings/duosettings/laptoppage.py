@@ -10,6 +10,7 @@ from . import system
 from .main import Page, _, run_async, set_quietly, switch_row
 
 PANELS = (("DSI-1", _("Left")), ("DSI-2", _("Right")))
+DECKS = (("full", _("Full keyboard")), ("touchpad", _("With touchpad")))
 
 
 class LaptopPage(Page):
@@ -72,6 +73,37 @@ class LaptopPage(Page):
             self.panel_buttons[key] = b
         row.set_child(box)
         g.add(row)
+        # The input deck: a duo-wc new enough reports it (this group is for
+        # it only; an older one keeps its keys-over-touchpad always).
+        self.deck_group = self.group(
+            _("Input deck"),
+            _("The keyboard screen either is all keyboard, or keeps the touchpad under the keys."),
+        )
+        row = Adw.PreferencesRow()
+        row.set_activatable(False)
+        box = Gtk.Box(
+            spacing=6, homogeneous=True, margin_top=8, margin_bottom=8, margin_start=8, margin_end=8
+        )
+        self.deck_buttons = {}
+        first = None
+        for key, label in DECKS:
+            b = Gtk.ToggleButton(label=label)
+            b.set_size_request(-1, 48)
+            if first:
+                b.set_group(first)
+            first = first or b
+            b.connect(
+                "toggled",
+                lambda btn, k=key: (
+                    btn.get_active()
+                    and not self._quiet
+                    and self.helper(["deck", k], _("Could not save the setting"))
+                ),
+            )
+            box.append(b)
+            self.deck_buttons[key] = b
+        row.set_child(box)
+        self.deck_group.add(row)
         self.now = Adw.ActionRow(title=_("Now"))
         g.add(self.now)
 
@@ -84,6 +116,10 @@ class LaptopPage(Page):
         set_quietly(self.auto, bool(lt.get("auto")))
         self._quiet = True
         self.panel_buttons.get(lt.get("keys_pref"), self.panel_buttons["DSI-2"]).set_active(True)
+        # No "deck" in the state: an older duo-wc, its deck is fixed.
+        deck = lt.get("deck")
+        self.deck_group.set_visible(deck is not None)
+        self.deck_buttons.get(deck, self.deck_buttons["full"]).set_active(True)
         self._quiet = False
         if lt.get("on"):
             self.now.set_subtitle(
