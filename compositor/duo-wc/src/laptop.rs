@@ -55,6 +55,10 @@ pub const LABELS_NAMESPACE: &str = "duo-laptop-keys";
 /// How long the exit key is held to end laptop mode (ms).
 pub const EXIT_HOLD_MS: u32 = 600;
 
+/// The exit affordance's width on the input deck's toolbar (the strip's
+/// right end).
+pub const EXIT_STRIP_W: f64 = 88.0;
+
 /// The keyboard panel's input deck (OpenDuo1's two profiles).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -378,7 +382,7 @@ pub enum Kind {
     /// The Fn layer key: held, the keys in [`fn_map`] type their alternate
     /// (Insert, Page Up, Page Down); not a seat key itself.
     Fn,
-    /// The voice key (Right Ctrl): a plain press/release, never latched
+    /// The voice key (Right Alt): a plain press/release, never latched
     /// ([`Mods`] is not involved), so a held push-to-talk ends at lift.
     Voice,
 }
@@ -550,7 +554,7 @@ pub fn fn_label(code: u32) -> &'static str {
 /// full deck swaps a little of the space bar for an Fn key (its layer has
 /// the keys no cap of their own would fit).
 pub fn rows(form: Form, deck: Deck) -> Vec<Vec<KeyDef>> {
-    let mut top = vec![key("esc", ESC, "Esc", 1.0)];
+    let mut top = vec![key("esc", ESC, "Esc", 1.5)];
     let fkeys = [
         ("f1", F1, "F1"),
         ("f2", F2, "F2"),
@@ -567,11 +571,10 @@ pub fn rows(form: Form, deck: Deck) -> Vec<Vec<KeyDef>> {
     ];
     top.extend(fkeys.iter().map(|&(id, code, label)| key(id, code, label, 0.8)));
     top.extend([
-        key("home", HOME, "Home", 1.1),
-        key("end", END, "End", 1.1),
-        key("delete", DELETE, "Del", 1.1),
+        key("home", HOME, "Home", 1.3),
+        key("end", END, "End", 1.3),
+        key("delete", DELETE, "Del", 1.3),
     ]);
-    top.push(KeyDef { id: "exit", code: 0, label: "⌨", units: 1.1, kind: Kind::Exit, part: Part::Whole });
 
     let mut digits: Vec<KeyDef> = DIGIT_KEYS.iter().map(|&(id, c)| ch(id, c)).collect();
     digits.push(key("backspace", BACKSPACE, "⌫", 2.0));
@@ -610,21 +613,21 @@ pub fn rows(form: Form, deck: Deck) -> Vec<Vec<KeyDef>> {
         modkey("super", LEFTMETA, "Super", 1.25, ModKind::Super),
         modkey("alt_l", LEFTALT, "Alt", 1.25, ModKind::Alt),
         key("space", SPACE, "", if deck == Deck::Full { 3.75 } else { 4.75 }),
-        modkey("alt_r", RIGHTALT, "Alt", 1.25, ModKind::AltGr),
+        KeyDef {
+            id: "alt_r",
+            code: RIGHTALT,
+            label: "Alt",
+            units: 1.25,
+            kind: Kind::Voice,
+            part: Part::Whole,
+        },
     ];
     if deck == Deck::Full {
         space.push(KeyDef { id: "fn", code: 0, label: "Fn", units: 1.0, kind: Kind::Fn, part: Part::Whole });
     }
     space.extend([
         KeyDef { id: "layout", code: 0, label: "", units: 1.0, kind: Kind::Layout, part: Part::Whole },
-        KeyDef {
-            id: "ctrl_r",
-            code: RIGHTCTRL,
-            label: "Ctrl",
-            units: 1.25,
-            kind: Kind::Voice,
-            part: Part::Whole,
-        },
+        modkey("ctrl_r", RIGHTCTRL, "Ctrl", 1.25, ModKind::Ctrl),
         key("left", LEFT, "←", 1.0),
         KeyDef { id: "up", code: UP, label: "↑", units: 1.0, kind: Kind::Key, part: Part::Top },
         KeyDef { id: "down", code: DOWN, label: "↓", units: 0.0, kind: Kind::Key, part: Part::Bottom },
@@ -859,14 +862,14 @@ pub fn layout(w: f64, h: f64, form: Form, deck: Deck) -> Layout {
     // spec's proportions (the F row slimmer than the letters, a gap under
     // it) and anchors at the bottom edge like a real laptop's keyboard
     // rather than stretching every key into a tall rectangle; the room left
-    // stays above the strip. The compact deck is unchanged: even rows at
-    // the top, the touchpad below.
+    // stays above the strip. The compact deck's even rows start below its
+    // strip, the touchpad below them.
     let (row0_h, row_h, row0_gap, board_top) = if full {
         let free = h - STRIP_H - STRIP_GAP - F_ROW_H - F_ROW_GAP - 2.0 * MARGIN;
         (F_ROW_H, (free / (rows_n - 1.0)).clamp(ROW_H_MIN, ROW_H_MAX), F_ROW_GAP, 0.0)
     } else if landscape {
         let rh = ((h * 0.55 - 2.0 * MARGIN) / rows_n).clamp(30.0, 56.0);
-        (rh, rh, 0.0, MARGIN)
+        (rh, rh, 0.0, MARGIN + STRIP_H + STRIP_GAP)
     } else {
         let rh = ((h * 0.40 - 2.0 * MARGIN) / rows_n).clamp(30.0, 52.0);
         (rh, rh, 0.0, 0.0)
@@ -876,11 +879,10 @@ pub fn layout(w: f64, h: f64, form: Form, deck: Deck) -> Layout {
     // the full deck in either orientation.
     let board_y = if !landscape || full { h - MARGIN - board_h } else { board_top };
     let board = Rect::new(MARGIN, board_y, unit * ROW_UNITS, board_h);
-    let strip = if full {
-        Rect::new(MARGIN, (board_y - STRIP_GAP - STRIP_H).max(MARGIN), w - 2.0 * MARGIN, STRIP_H)
-    } else {
-        Rect::new(0.0, 0.0, 0.0, 0.0)
-    };
+    // Both decks' toolbar: the strip sits directly above the board (the
+    // full deck leaves its room above it; the compact deck's board starts
+    // below it).
+    let strip = Rect::new(MARGIN, (board_y - STRIP_GAP - STRIP_H).max(MARGIN), w - 2.0 * MARGIN, STRIP_H);
     let mut keys = Vec::new();
     let mut y = board_y;
     for (r, row) in rows(form, deck).into_iter().enumerate() {
@@ -911,6 +913,14 @@ pub fn layout(w: f64, h: f64, form: Form, deck: Deck) -> Layout {
         }
         y += rh + if r == 0 { row0_gap } else { 0.0 };
     }
+    // Exit Laptop Mode lives on the toolbar, not on a keycap (Spec §45):
+    // the strip's rightmost room, its own held-to-exit cap.
+    let cell = Rect::new(strip.x + strip.w - EXIT_STRIP_W, strip.y, EXIT_STRIP_W, strip.h);
+    keys.push(Key {
+        def: KeyDef { id: "exit", code: 0, label: "Exit", units: 0.0, kind: Kind::Exit, part: Part::Whole },
+        cell,
+        cap: cell.inset(1.0),
+    });
     let touchpad = if full {
         Rect::new(0.0, 0.0, 0.0, 0.0)
     } else if landscape {
@@ -918,7 +928,7 @@ pub fn layout(w: f64, h: f64, form: Form, deck: Deck) -> Layout {
         let tw = (w * 0.52).min(w - 2.0 * MARGIN);
         Rect::new((w - tw) / 2.0, top, tw, (h - MARGIN - 4.0 - top).max(0.0))
     } else {
-        let bottom = board_y - SPACING;
+        let bottom = strip.y - SPACING;
         Rect::new(MARGIN + 2.0, MARGIN + 2.0, w - 2.0 * MARGIN - 4.0, (bottom - MARGIN - 2.0).max(0.0))
     };
     Layout { size: (w, h), form, deck, keys, board, row_h, touchpad, strip }
@@ -926,11 +936,14 @@ pub fn layout(w: f64, h: f64, form: Form, deck: Deck) -> Layout {
 
 impl Layout {
     /// The key a finger at `(x, y)` (panel-local) is on: the cell it is in.
+    /// The toolbar's keys live off the board (the exit affordance on the
+    /// strip); inside the board, a finger just past a row's end still
+    /// finds the nearest cell.
     pub fn key_at(&self, x: f64, y: f64) -> Option<usize> {
-        if !self.board.contains(x, y) {
-            return None;
-        }
         self.keys.iter().position(|k| k.cell.contains(x, y)).or_else(|| {
+            if !self.board.contains(x, y) {
+                return None;
+            }
             // Rounding at a row's end: the nearest cell.
             self.keys
                 .iter()
@@ -1510,9 +1523,9 @@ mod tests {
             let l = layout(757.0, 538.0, Form { iso }, Deck::Touchpad);
             assert_eq!(
                 l.keys.len(),
-                rows(Form { iso }, Deck::Touchpad).iter().map(|r| r.len()).sum::<usize>()
+                rows(Form { iso }, Deck::Touchpad).iter().map(|r| r.len()).sum::<usize>() + 1 // the strip's exit
             );
-            assert!((l.board.y - MARGIN).abs() < 1e-9);
+            assert!((l.board.y - (MARGIN + STRIP_H + STRIP_GAP)).abs() < 1e-9);
             assert!(l.touchpad.y >= l.board.y + l.board.h + SPACING - 1e-9);
             assert!(l.touchpad.y + l.touchpad.h <= 538.0);
             assert!(l.touchpad.h > 150.0 && l.touchpad.w > 300.0, "{:?}", l.touchpad);
@@ -1749,7 +1762,7 @@ mod tests {
         let s = LayoutSummary::of(&layout(757.0, 538.0, hu.form, Deck::Touchpad), Some(hu));
         let by_id = |id: &str| s.keys.iter().find(|k| k.id == id).unwrap().clone();
         assert_eq!(by_id("layout").label, "HU");
-        assert_eq!(by_id("alt_r").label, "AltGr");
+        assert_eq!(by_id("alt_r").label, "Alt"); // the voice key's own label, on every layout
         assert_eq!(by_id("lsgt").label, "í");
         assert!(s.iso);
     }
@@ -1841,7 +1854,7 @@ mod tests {
         let s = LayoutSummary::of(&layout(757.0, 538.0, Form { iso: true }, Deck::Touchpad), b.group(0));
         assert_eq!(
             s.keys.len(),
-            rows(Form { iso: true }, Deck::Touchpad).iter().map(|r| r.len()).sum::<usize>()
+            rows(Form { iso: true }, Deck::Touchpad).iter().map(|r| r.len()).sum::<usize>() + 1 // the strip's exit
         );
         assert_eq!(s.keys.iter().filter(|k| k.kind == "mod").count(), 6);
         assert_eq!(s.keys.iter().filter(|k| k.kind == "voice").count(), 1);
@@ -1879,9 +1892,10 @@ mod tests {
             assert!((one.cell.y - (esc.cell.y + esc.cell.h + F_ROW_GAP)).abs() < 1e-9);
             let q = &l.keys[l.index_of("ad01").unwrap()];
             assert!(q.cap.w >= 44.0 && q.cap.w <= 60.0, "{:?}", q.cap);
-            // Its own Fn key; the voice key is Right Ctrl, no modifier.
+            // Its own Fn key; the voice key is Right Alt, Right Ctrl a modifier.
             assert_eq!(l.keys[l.index_of("fn").unwrap()].def.kind, Kind::Fn);
-            assert_eq!(l.keys[l.index_of("ctrl_r").unwrap()].def.kind, Kind::Voice);
+            assert_eq!(l.keys[l.index_of("alt_r").unwrap()].def.kind, Kind::Voice);
+            assert_eq!(l.keys[l.index_of("ctrl_r").unwrap()].def.kind, Kind::Mod(ModKind::Ctrl));
         }
     }
 
@@ -1898,10 +1912,15 @@ mod tests {
 
     #[test]
     fn the_compact_deck_is_the_original_geometry() {
-        // The touchpad deck keeps the original rows and no strip.
+        // The touchpad deck keeps the original rows; its toolbar (the
+        // strip, with the exit affordance) is above the board.
         let l = layout(800.0, 600.0, Form::default(), Deck::Touchpad);
         assert!(l.touchpad.h > 100.0);
-        assert_eq!(l.strip.w, 0.0);
+        assert!((l.strip.y + l.strip.h - (l.board.y - STRIP_GAP)).abs() < 1e-9);
+        let exit = &l.keys[l.index_of("exit").unwrap()];
+        assert_eq!(exit.def.kind, Kind::Exit);
+        assert!(exit.cell.y >= l.strip.y && exit.cell.y + exit.cell.h <= l.strip.y + l.strip.h);
+        assert!(exit.cell.x + exit.cell.w <= l.strip.x + l.strip.w + 1e-9);
         assert!(l.index_of("fn").is_none());
         assert!((l.row_h - ((600.0 * 0.55 - 2.0 * MARGIN) / 6.0)).abs() < 1e-9);
         check_layout(&l, 800.0, 600.0);
