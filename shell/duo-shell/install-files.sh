@@ -8,7 +8,7 @@
 #                             scripts/lib/stage-components.sh duo-shell)
 #
 #   /usr/local/lib/duo-shell/{duo-shell,duo-shell-helper,duo-lock,duo-lock-helper,
-#       duo-wallpaper-bing,duo-clipboard-bridge,duoshell/,protocols/,icons/}
+#       duo-wallpaper-bing,duo-clipboard-bridge,duo-vk-mic,duoshell/,protocols/,icons/}
 #   /usr/local/bin/duo-shell, /usr/local/bin/duo-lock
 #   /etc/systemd/user/duo-wallpaper-bing.{service,timer} (the timer enabled globally)
 #   /etc/sudoers.d/duo-shell, /var/lib/duo2-lock (the PIN store's directory)
@@ -25,7 +25,7 @@ cd "$here"
 L=/usr/local/lib/duo-shell
 rm -rf "$L.new"
 install -d "$L.new/duoshell"
-install -m 0755 duo-shell duo-shell-helper duo-lock duo-lock-helper duo-wallpaper-bing duo-clipboard-bridge "$L.new/"
+install -m 0755 duo-shell duo-shell-helper duo-lock duo-lock-helper duo-wallpaper-bing duo-clipboard-bridge duo-vk-mic "$L.new/"
 install -m 0644 duoshell/* "$L.new/duoshell/"
 install -d "$L.new/icons/hicolor/symbolic/apps"
 install -m 0644 icons/hicolor/symbolic/apps/*.svg "$L.new/icons/hicolor/symbolic/apps/"

@@ -44,6 +44,7 @@ from . import (  # noqa: E402
     status,
     system,
     trust,
+    vkmic,
     voicemodel,
     voicestatus,
     wc,
@@ -88,6 +89,8 @@ class Shell:
         self.laptop_keys = {}
         # The strip's input method / voice state (voicestatus, laptop mode only).
         self.voice = None
+        # The OSK's microphone button's helper (duo-vk-mic holds Alt_R).
+        self.mic = vkmic.VkMic()
         # A desk's taskbar and app menu, by output (deskmodel).
         self.taskbars = {}
         self.desk_menus = {}
@@ -633,29 +636,67 @@ class Shell:
             self.laptop_keys[name] = surface
         return surface
 
-    def sync_laptop(self):
-        """The labels on laptop mode's keyboard panel (duo-wc draws the caps)."""
+    def _voice(self):
         if self.voice is None:
             self.voice = voicestatus.VoiceStatus(self.voice_changed)
-        im_text = voicemodel.im_display(self.voice.im, self.voice.mode)
-        if self.voice.state == "error":
+        return self.voice
+
+    def _voice_reason(self):
+        return {
+            "service": _("voice service is off"),
+            "model": _("no speech model"),
+            "mic": _("no microphone"),
+            "ime": _("input method service is off"),
+        }.get(self._voice().reason, "")
+
+    def _voice_gate(self):
+        """The voice watcher runs while a voice surface can show: the laptop
+        deck's strip or the OSK's microphone button. When the last one goes
+        the held helper key lets go too."""
+        keyboard = getattr(self, "keyboard", None)
+        osk_up = keyboard is not None and bool(keyboard.visible)
+        on = laptopmodel.keys_panel(self.wc_state) is not None or (
+            osk_up and laptopmodel.summary(self.wc_state) is None
+        )
+        voice = self._voice()
+        voice.set_enabled(on)
+        self.state["voice_state"] = voice.state
+        self.state["voice_reason"] = self._voice_reason()
+        self.state["mic_ok"] = self.mic.available
+        if not on:
+            self.mic.release()
+
+    def sync_laptop(self):
+        """The labels on laptop mode's keyboard panel (duo-wc draws the caps)."""
+        voice = self._voice()
+        im_text = voicemodel.im_display(voice.im, voice.mode)
+        if voice.state == "error":
             # The strip's middle cell explains the amber dot.
-            reason = {
-                "service": _("voice service is off"),
-                "model": _("no speech model"),
-                "mic": _("no microphone"),
-                "ime": _("input method service is off"),
-            }.get(self.voice.reason, "")
+            reason = self._voice_reason()
             if reason:
                 im_text = "%s — %s" % (im_text or _("IME"), reason)
-        strip = (im_text, self.voice.state)
+        strip = (im_text, voice.state)
         laptopkeys.sync(self, self.wc_state, self.laptop_keys_for, strip)
-        self.voice.set_enabled(laptopmodel.keys_panel(self.wc_state) is not None)
+        self._voice_gate()
 
     def voice_changed(self, *_args):
-        """The strip's input method or voice dot changed: redraw the keys
-        panel's labels."""
+        """The input method or voice state changed: the keys panel's strip
+        and the bars' microphone button redraw."""
         self.sync_laptop()
+        self.refresh()
+
+    def toggle_voice(self):
+        """The bar's microphone button: hold Alt_R through duo-vk-mic while
+        the OSK is up (WowType's own capture path — it applies its text-field
+        rules to this key exactly as to the deck's), or let it go — tapping
+        again stops the dictation the button was lighting."""
+        voice = self._voice()
+        if not self.mic.available or voice.state == "error":
+            return
+        if voice.state == "listening":
+            self.mic.release()
+        else:
+            self.mic.press()
 
     # -- a desk: an external display, laptop mode's desk panel (deskmodel) -------------
 
@@ -1015,6 +1056,8 @@ class Shell:
     def keyboard_changed(self):
         self.state["keyboard"] = bool(self.keyboard.visible)
         self.note_osk()
+        # The OSK is a voice surface: the watcher and its mic button follow.
+        self._voice_gate()
         self.refresh()
 
     def toggle_keyboard(self, connector):
@@ -1473,6 +1516,7 @@ class Shell:
         # brings it back (focus_output) rather than hiding it.
         self.state["osk_away"] = bool(st.get("osk_away"))
         self.note_osk()
+        self._voice_gate()
         self.refresh()
 
     def note_osk(self):

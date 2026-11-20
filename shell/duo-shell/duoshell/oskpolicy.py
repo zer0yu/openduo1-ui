@@ -60,3 +60,21 @@ def tile(laptop_on, visible):
     if laptop_on:
         return False, "Laptop mode"
     return True, "Shown" if visible else "Hidden"
+
+
+def mic_affordance(osk_here, laptop_on, voice_state, helper_ok):
+    """(visible, sensitive, lit) for the bar's microphone button — the
+    mobile OSK's and companion keyboard's entry to the same WowType path
+    as the deck's Right Alt (spec 44.6; phosh-osk-stub carries no custom
+    keys, so the affordance is a shell control, duo-vk-mic).
+
+    It shows only where the OSK/companion keyboard is — outside laptop
+    mode (the deck's own voice key and strip dot cover it there). An
+    error (the voice path is broken) or a helper that never spawned
+    greys it instead of offering a dead button; an active capture lights
+    it."""
+    if laptop_on or not osk_here:
+        return False, False, False
+    if not helper_ok or voice_state == "error":
+        return True, False, False
+    return True, True, voice_state == "listening"

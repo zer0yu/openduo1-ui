@@ -8,6 +8,7 @@
 #
 # On the phone:
 #   /usr/local/lib/duo-shell/{duo-shell,duo-shell-helper,duo-lock,duoshell/,protocols/,icons/},
+#   /usr/local/lib/duo-shell/duo-vk-mic (the OSK mic button's key injector)
 #   /usr/local/lib/duo-shell/duo-wallpaper-bing + the user units
 #   /etc/systemd/user/duo-wallpaper-bing.{service,timer} (the Bing image of the day)
 #   /usr/local/bin/duo-shell, /usr/local/bin/duo-lock (the lock screen: a
@@ -47,10 +48,11 @@ gir1.2-gdkpixbuf-2.0 libjxl-gdk-pixbuf gnome-backgrounds"
 stage=$(duo2_stage duo-shell)
 duo2_ssh "rm -rf $stage && mkdir -p $stage/duoshell"
 duo2_scp "$here/duo-shell" "$here/duo-shell-helper" "$here/duo-lock" "$here/duo-lock-helper" \
-    "$here/duo-wallpaper-bing" "$here/duo-clipboard-bridge" \
+    "$here/duo-wallpaper-bing" "$here/duo-clipboard-bridge" "$here/duo-vk-mic" \
     "$here/systemd/duo-wallpaper-bing.service" "$here/systemd/duo-wallpaper-bing.timer" \
     "$here/90_duo2-os.gschema.override" "$here/portals.conf" "$here/org.duo2os.Shell.conf" \
-    "$here/lock/gen-protocols.py" "$DUO2_HOST:$stage/"
+    "$here/lock/gen-protocols.py" "$here/lock/virtual-keyboard-unstable-v1.xml" \
+    "$DUO2_HOST:$stage/"
 duo2_scp "$here"/duoshell/*.py "$here"/duoshell/*.css "$DUO2_HOST:$stage/duoshell/"
 duo2_ssh "mkdir -p $stage/icons"
 duo2_scp "$here"/icons/hicolor/symbolic/apps/*.svg "$DUO2_HOST:$stage/icons/"
@@ -73,7 +75,7 @@ fi
 cd $stage
 sudo rm -rf /usr/local/lib/duo-shell.new
 sudo install -d /usr/local/lib/duo-shell.new/duoshell
-sudo install -m 0755 duo-shell duo-shell-helper duo-lock duo-lock-helper duo-wallpaper-bing duo-clipboard-bridge /usr/local/lib/duo-shell.new/
+sudo install -m 0755 duo-shell duo-shell-helper duo-lock duo-lock-helper duo-wallpaper-bing duo-clipboard-bridge duo-vk-mic /usr/local/lib/duo-shell.new/
 sudo install -m 0644 duoshell/* /usr/local/lib/duo-shell.new/duoshell/
 sudo install -d /usr/local/lib/duo-shell.new/icons/hicolor/symbolic/apps
 sudo install -m 0644 icons/*.svg /usr/local/lib/duo-shell.new/icons/hicolor/symbolic/apps/

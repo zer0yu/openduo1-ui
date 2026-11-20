@@ -89,6 +89,16 @@ class StatusBar(Gtk.Window):
             _("Keyboard"),
             lambda: shell.toggle_keyboard(self.connector()),
         )
+        # The OSK/companion keyboard's microphone (LI-24, spec 44.6): a
+        # tap-to-toggle that holds Alt_R via duo-vk-mic — the same WowType
+        # path as the laptop deck's voice key, not a second engine.
+        self.mic = _button(
+            "audio-input-microphone-symbolic",
+            _("Dictate"),
+            shell.toggle_voice,
+        )
+        self.mic.add_css_class("mic")
+        self.mic.set_visible(False)
         self.apps = _button(
             "view-app-grid-symbolic", _("Apps"), lambda: shell.toggle_grid(self.monitor)
         )
@@ -113,7 +123,7 @@ class StatusBar(Gtk.Window):
 
         right = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
         right.set_valign(Gtk.Align.CENTER)
-        for widget in (icons, self.keyboard, self.windows, self.apps):
+        for widget in (icons, self.mic, self.keyboard, self.windows, self.apps):
             right.append(widget)
         right.set_margin_end(2)
 
@@ -247,6 +257,30 @@ class StatusBar(Gtk.Window):
             keyboard_tip = _("Keyboard")
         self.keyboard.set_tooltip_text(keyboard_tip)
         self.keyboard.update_property([Gtk.AccessibleProperty.LABEL], [keyboard_tip])
+
+        # The microphone next to it is the OSK's voice entry on this
+        # panel: shown while the OSK/companion keyboard is up here, greyed
+        # when the voice path is broken, lit while it captures.
+        mic_shown, mic_ok, mic_lit = oskpolicy.mic_affordance(
+            bool(st.get("keyboard")) and st.get("osk_output") == self.connector(),
+            laptop_on,
+            st.get("voice_state", ""),
+            st.get("mic_ok", False),
+        )
+        self.mic.set_visible(mic_shown)
+        self.mic.set_sensitive(mic_ok)
+        if mic_lit:
+            self.mic.add_css_class("on")
+        else:
+            self.mic.remove_css_class("on")
+        if st.get("voice_state") == "error":
+            # Translators: the greyed microphone button's hint; %s is why
+            # the voice path cannot capture ("no microphone", ...).
+            mic_tip = _("Dictate — %s") % (st.get("voice_reason") or _("voice is off"))
+        else:
+            mic_tip = _("Dictate")
+        self.mic.set_tooltip_text(mic_tip)
+        self.mic.update_property([Gtk.AccessibleProperty.LABEL], [mic_tip])
         if st.get("grid_open_on") == self.connector():
             self.apps.add_css_class("on")
         else:

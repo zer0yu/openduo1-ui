@@ -4,7 +4,7 @@ import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from duoshell.oskpolicy import History, button_hides, button_lit, tile  # noqa: E402
+from duoshell.oskpolicy import History, button_hides, button_lit, mic_affordance, tile  # noqa: E402
 
 
 class Lit(unittest.TestCase):
@@ -75,6 +75,32 @@ class Button(unittest.TestCase):
         h.note(1.0, True, "DSI-1")
         h.note(2.0, True, "DSI-1")
         self.assertEqual(len(h.items), 1)
+
+
+class MicAffordance(unittest.TestCase):
+    """oskpolicy.mic_affordance -> (visible, sensitive, lit)."""
+
+    def test_shows_and_works_where_the_osk_is(self):
+        self.assertEqual(mic_affordance(True, False, "ready", True), (True, True, False))
+
+    def test_hidden_without_the_osk(self):
+        self.assertEqual(mic_affordance(False, False, "ready", True), (False, False, False))
+
+    def test_hidden_in_laptop_mode(self):
+        # The deck's own voice key and strip dot cover it there (44.6).
+        self.assertEqual(mic_affordance(True, True, "ready", True), (False, False, False))
+
+    def test_a_voice_error_greys_it(self):
+        self.assertEqual(mic_affordance(True, False, "error", True), (True, False, False))
+
+    def test_a_helper_that_never_spawned_greys_it(self):
+        self.assertEqual(mic_affordance(True, False, "ready", False), (True, False, False))
+
+    def test_listening_lights_it(self):
+        self.assertEqual(mic_affordance(True, False, "listening", True), (True, True, True))
+
+    def test_no_state_is_just_ready(self):
+        self.assertEqual(mic_affordance(True, False, "", True), (True, True, False))
 
 
 if __name__ == "__main__":

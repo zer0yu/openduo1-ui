@@ -324,6 +324,35 @@ layouts Hungarian + English, completion on).
   (`keyboardmodel.NAMES`; one not configured with a "+") and no labels
   under it; redrawn only when what it shows changes
   (`laptopmodel.signature`: the layout, Shift, Caps Lock, AltGr, the list).
+- **The deck's strip** (`laptopmodel.strip_labels`, `voicestatus.py`,
+  `voicemodel.py`; 2026-11-19): the row above the keys — the XKB group in
+  force on the left, the focused input method in the middle (a plain
+  `keyboard-*` engine leaves it empty; WowType gets its language mode
+  from `org.wowtype.Input1.Mode`: `WowType 拼音·中`/`·EN`), a voice dot by
+  the Exit control: grey for ready, red while an `fcitx5` capture stream
+  exists (the voice key held), amber for an error the strip then names
+  (Fcitx5 unreachable, WowType not answering, no speech model under
+  `XDG_DATA_HOME/wowtype/wtlocal/*.onnx*`, no real microphone in
+  `pactl`'s sources). WowType's bus surface has no transcribing or
+  recognition-failed signal; only what PipeWire and the two bus names
+  show is claimed. `pactl subscribe` events settle 300 ms into one look,
+  the method call polls every 2 s; the watcher runs while laptop mode is
+  on or the OSK's mic button can show.
+- **The OSK's microphone button** (`duo-vk-mic`, `vkmic.py`,
+  `oskpolicy.mic_affordance`; 2026-11-19): the mobile OSK's and the
+  companion keyboard's entry to the same WowType dictation as the deck's
+  Right Alt — phosh-osk-stub carries no custom keys, so the affordance is
+  a shell control beside the bar's keyboard button, shown where the OSK
+  is (in laptop mode the deck's own voice key and the dot cover it).
+  Tapping it runs `duo-vk-mic` on a trusted Wayland connection of the
+  shell's own (the session's trust factory; only trusted clients see
+  `zwp_virtual_keyboard_manager_v1`) holding `Alt_R` down until the tap
+  repeats, the OSK goes, or the helper's stdin/300 s watchdog ends it;
+  its keymap maps `<RALT>` to `Alt_R` in every group, so the button does
+  not collapse into AltGr on a layout that uses one (spec 44.4, the deck
+  key's documented limit does not reach the button). A voice error or a
+  helper that never spawned greys the button; an active capture lights
+  it red.
 - **The keyboard layouts** (`keyboardmodel.py`, 2026-11-13): the system's
   list, `org.gnome.desktop.input-sources` `sources` (the on-screen
   keyboard's; Duo Settings > Keyboard edits it), goes to duo-wc

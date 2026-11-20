@@ -130,6 +130,12 @@ window.duo-bar {
   color: @sd_accent_bright;
 }
 
+/* The OSK's microphone while it captures: red, like the deck's dot. */
+.duo-bar button.mic.on {
+  background-color: alpha(@sd_danger, 0.30);
+  color: @sd_danger;
+}
+
 .duo-bar .notes {
   margin-left: 2px;
 }

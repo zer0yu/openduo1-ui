@@ -1,0 +1,165 @@
+#!/usr/bin/python3 -sE
+"""duo-vk-mic: the OSK's microphone button, as a key.
+
+The shell's mic button (the bar affordance for the mobile OSK and the
+P3 companion keyboard — phosh-osk-stub has no custom keys) cannot emit
+the WowType voice key itself: only trusted clients see
+zwp_virtual_keyboard_manager_v1. The shell starts us with a trusted
+Wayland connection of its own (WAYLAND_SOCKET from the session's trust
+factory, like duo-lock and duo-clipboard-bridge) and drives the key over
+stdin, one command per line:
+
+    down -> press Right Alt (Alt_R)   -> WowType starts capturing
+    up   -> release it                -> WowType transcribes and commits
+
+EOF releases and exits; a press also ages out after MAX_HOLD_S, so a
+wedged caller can never leave a key down (the voice key must not latch,
+spec 44). The keymap declares only <RALT> = Alt_R in every circumstance:
+unlike the physical Right Alt the button does not collapse into
+ISO_Level3_Shift when an AltGr layout is active (spec 44.4 — the mic
+button is layout-independent).
+
+No second speech engine: the emitted Alt_R rides the seat like a
+hardware key into the focused input context -> Fcitx5 -> WowType.
+"""
+
+import os
+import select
+import sys
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+
+# A trusted connection is the guard's whole point: nobody of the user may
+# attach to the helper and take it (duoshell/trust.py).
+from duoshell import trust  # noqa: E402
+
+trust.make_undumpable()
+
+from protocols.virtual_keyboard_unstable_v1 import (  # noqa: E402
+    ZwpVirtualKeyboardManagerV1,
+)
+from protocols.wayland import WlSeat  # noqa: E402
+from pywayland.client import Display  # noqa: E402
+
+# Linux evdev KEY_RIGHTALT (the Wayland key event's numbering); the xkb
+# keycode <RALT> is evdev+8 = 108.
+KEY_MIC = 100
+KEYMAP_FORMAT_XKB_V1 = 1
+# Mod1 (Alt) in the keymap below's modifier map.
+MOD_ALT = 1 << 3
+# Longer than WowType's own recording cap; the wall against a wedged
+# stdin reader leaving Alt_R depressed forever.
+MAX_HOLD_S = 300
+
+# One key, one symbol, both groups: Alt_R whatever the user's XKB
+# layouts do with Right Alt. Verified: libxkbcommon compiles this and
+# state_key_get_one_sym(108) is 0xffea (Alt_R).
+KEYMAP = b"""\
+xkb_keymap {
+xkb_keycodes "vkmic" {
+    minimum = 8;
+    maximum = 255;
+    <RALT> = 108;
+};
+xkb_types "vkmic" {
+    virtual_modifiers Alt;
+    type "ONE_LEVEL" {
+        modifiers = none;
+        map[none] = Level1;
+        level_name[Level1] = "Any";
+    };
+};
+xkb_compatibility "vkmic" {
+    virtual_modifiers Alt;
+    interpret Any + AnyOf(all) {
+        action = SetMods(modifiers = modMapMods);
+    };
+};
+xkb_symbols "vkmic" {
+    name[group1] = "Virtual mic";
+    key <RALT> { [ Alt_R ] };
+    modifier_map Mod1 { <RALT> };
+};
+};
+"""
+
+
+def _msec():
+    return int(time.monotonic() * 1000) & 0xFFFFFFFF
+
+
+class Mic:
+    """The one-key virtual keyboard holding Alt_R while told to."""
+
+    def __init__(self):
+        self.display = Display()
+        self.display.connect()
+        self.seat = None
+        self.manager = None
+        registry = self.display.get_registry()
+        registry.dispatcher["global"] = self._global
+        self.display.roundtrip()
+        if self.seat is None or self.manager is None:
+            raise SystemExit("duo-vk-mic: no wl_seat or virtual-keyboard global")
+        self.vk = self.manager.create_virtual_keyboard(self.seat)
+        fd = os.memfd_create("vkmic-keymap")
+        try:
+            os.write(fd, KEYMAP)
+            os.lseek(fd, 0, os.SEEK_SET)
+            self.vk.keymap(KEYMAP_FORMAT_XKB_V1, fd, len(KEYMAP))
+        finally:
+            os.close(fd)
+        self.display.flush()
+        self.down = False
+        self.deadline = 0.0
+
+    def _global(self, registry, name, interface, version):
+        if interface == "wl_seat" and self.seat is None:
+            self.seat = registry.bind(name, WlSeat, 1)
+        elif interface == "zwp_virtual_keyboard_manager_v1":
+            self.manager = registry.bind(name, ZwpVirtualKeyboardManagerV1, 1)
+
+    def press(self):
+        if self.down:
+            return
+        self.down = True
+        self.vk.key(_msec(), KEY_MIC, 1)
+        self.vk.modifiers(MOD_ALT, 0, 0, 0)
+        self.display.flush()
+        self.deadline = time.monotonic() + MAX_HOLD_S
+
+    def release(self):
+        if not self.down:
+            return
+        self.down = False
+        self.vk.key(_msec(), KEY_MIC, 0)
+        self.vk.modifiers(0, 0, 0, 0)
+        self.display.flush()
+
+
+def main():
+    mic = Mic()
+    while True:
+        # Select wakes on a command or the hold watchdog, whichever first.
+        timeout = max(0.0, mic.deadline - time.monotonic()) if mic.down else None
+        ready, _, _ = select.select([sys.stdin], [], [], timeout)
+        if ready:
+            line = sys.stdin.readline()
+            if not line:
+                break
+            if line.strip() == "down":
+                mic.press()
+            else:
+                mic.release()
+        else:
+            # The watchdog fired: let the key go.
+            mic.release()
+    mic.release()
+    # os._exit: pywayland's proxies dying after the display disconnects
+    # segfault in wl_proxy_destroy; nothing is left to clean up.
+    os._exit(0)
+
+
+if __name__ == "__main__":
+    main()

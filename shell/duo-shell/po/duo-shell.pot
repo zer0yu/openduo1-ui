@@ -24,85 +24,98 @@ msgstr ""
 msgid "Do not disturb"
 msgstr ""
 
-#: duoshell/bar.py:89 duoshell/bar.py:247 duoshell/quickmenu.py:240
+#: duoshell/bar.py:89 duoshell/bar.py:257 duoshell/quickmenu.py:240
 msgid "Keyboard"
 msgstr ""
 
-#: duoshell/bar.py:93 duoshell/dock.py:130 duoshell/taskbar.py:52 duoshell/taskbar.py:53
+#: duoshell/bar.py:97 duoshell/bar.py:281
+msgid "Dictate"
+msgstr ""
+
+#: duoshell/bar.py:103 duoshell/dock.py:130 duoshell/taskbar.py:52 duoshell/taskbar.py:53
 msgid "Apps"
 msgstr ""
 
-#: duoshell/bar.py:95 duoshell/dock.py:120 duoshell/quickmenu.py:243
+#: duoshell/bar.py:105 duoshell/dock.py:120 duoshell/quickmenu.py:243
 msgid "Windows"
 msgstr ""
 
-#: duoshell/bar.py:132 duoshell/home.py:492
+#: duoshell/bar.py:142 duoshell/home.py:492
 msgid "Opens the alarms"
 msgstr ""
 
-#: duoshell/bar.py:184 duoshell/quickmenu.py:260 duoshell/quickmenu.py:618 duoshell/quickmenu.py:629
+#: duoshell/bar.py:194 duoshell/quickmenu.py:260 duoshell/quickmenu.py:618 duoshell/quickmenu.py:629
 msgid "Airplane mode"
 msgstr ""
 
-#: duoshell/bar.py:185 duoshell/quickmenu.py:613
+#: duoshell/bar.py:195 duoshell/quickmenu.py:613
 msgid "SIM locked"
 msgstr ""
 
-#: duoshell/bar.py:186
+#: duoshell/bar.py:196
 msgid "Searching"
 msgstr ""
 
-#: duoshell/bar.py:187
+#: duoshell/bar.py:197
 msgid "Mobile network off"
 msgstr ""
 
-#: duoshell/bar.py:198
+#: duoshell/bar.py:208
 msgid "WiFi connected"
 msgstr ""
 
 #. Translators: WiFi network name and signal strength in dBm.
-#: duoshell/bar.py:201
+#: duoshell/bar.py:211
 #, python-format
 msgid "%(ssid)s, %(rssi)d dBm"
 msgstr ""
 
-#: duoshell/bar.py:203 duoshell/quickmenu.py:504
+#: duoshell/bar.py:213 duoshell/quickmenu.py:504
 msgid "No WiFi device"
 msgstr ""
 
-#: duoshell/bar.py:205
+#: duoshell/bar.py:215
 msgid "WiFi not connected"
 msgstr ""
 
-#: duoshell/bar.py:211
+#: duoshell/bar.py:221
 msgid "No Bluetooth adapter"
 msgstr ""
 
-#: duoshell/bar.py:214
+#: duoshell/bar.py:224
 msgid "Bluetooth on"
 msgstr ""
 
-#: duoshell/bar.py:217
+#: duoshell/bar.py:227
 msgid "Bluetooth off"
 msgstr ""
 
 #. Translators: battery level in the status bar.
-#: duoshell/bar.py:225 duoshell/home.py:571
+#: duoshell/bar.py:235 duoshell/home.py:571
 #, python-format
 msgid "%d%%"
 msgstr ""
 
-#: duoshell/bar.py:227 duoshell/home.py:573
+#: duoshell/bar.py:237 duoshell/home.py:573
 msgid "Charging"
 msgstr ""
 
-#: duoshell/bar.py:227
+#: duoshell/bar.py:237
 msgid "On battery"
 msgstr ""
 
 #. Translators: the greyed keyboard button's hint in laptop mode.
-#: duoshell/bar.py:245
+#: duoshell/bar.py:255
 msgid "Keyboard — the laptop deck is in use"
+msgstr ""
+
+#: duoshell/bar.py:279
+#, python-format
+msgid "Dictate — %s"
+msgstr ""
+
+#: duoshell/bar.py:279
+msgid "voice is off"
 msgstr ""
 
 #. Translators: %s is an app's name or a window's title.
@@ -316,23 +329,23 @@ msgstr ""
 msgid "Don't allow"
 msgstr ""
 
-#: duoshell/main.py:644
+#: duoshell/main.py:646
 msgid "voice service is off"
 msgstr ""
 
-#: duoshell/main.py:645
+#: duoshell/main.py:647
 msgid "no speech model"
 msgstr ""
 
-#: duoshell/main.py:646
+#: duoshell/main.py:648
 msgid "no microphone"
 msgstr ""
 
-#: duoshell/main.py:647
+#: duoshell/main.py:649
 msgid "input method service is off"
 msgstr ""
 
-#: duoshell/main.py:650
+#: duoshell/main.py:677
 msgid "IME"
 msgstr ""
 

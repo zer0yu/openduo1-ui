@@ -62,8 +62,9 @@ for c in "$@"; do
         S=$R/shell/duo-shell
         mkdir -p "$d/duoshell"
         cp -a "$S/duo-shell" "$S/duo-shell-helper" "$S/duo-lock" "$S/duo-lock-helper" "$S/duo-wallpaper-bing" \
-            "$S/duo-clipboard-bridge" "$S/90_duo2-os.gschema.override" "$S/systemd" \
-            "$S/portals.conf" "$S/org.duo2os.Shell.conf" "$S/lock/gen-protocols.py" "$S/install-files.sh" "$d/"
+            "$S/duo-clipboard-bridge" "$S/duo-vk-mic" "$S/90_duo2-os.gschema.override" "$S/systemd" \
+            "$S/portals.conf" "$S/org.duo2os.Shell.conf" "$S/lock/gen-protocols.py" \
+            "$S/lock/virtual-keyboard-unstable-v1.xml" "$S/install-files.sh" "$d/"
         cp -a "$S"/duoshell/*.py "$S"/duoshell/*.css "$d/duoshell/"
         cp -a "$S/icons" "$d/"
         ;;

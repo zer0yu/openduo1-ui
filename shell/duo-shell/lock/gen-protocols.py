@@ -1,10 +1,16 @@
 #!/usr/bin/python3 -I
 """Generate the Python bindings duo-lock needs (ext-session-lock-v1 and
-viewporter) and the clipboard bridge's (ext-data-control-v1) with
-pywayland's scanner, into DIR (default
-/usr/local/lib/duo-shell/protocols): DIR/ext_session_lock_v1/,
-DIR/viewporter/, and DIR/wayland -> pywayland's own core bindings (the
-generated code imports wl_surface and wl_output from there).
+viewporter), the clipboard bridge's (ext-data-control-v1) and the voice
+mic helper's (virtual-keyboard-unstable-v1) with pywayland's scanner,
+into DIR (default /usr/local/lib/duo-shell/protocols):
+DIR/ext_session_lock_v1/, DIR/viewporter/,
+DIR/virtual_keyboard_unstable_v1/, and DIR/wayland -> pywayland's own
+core bindings (the generated code imports wl_surface and wl_output
+from there).
+
+The virtual-keyboard XML ships beside this script: Debian's
+wayland-protocols dropped the unstable copy when the ext- staging
+version landed, and duo-wc (wlroots-side) speaks the unstable one.
 
 Run by install.sh on the phone (needs python3-pywayland, wayland-protocols).
 """
@@ -19,6 +25,10 @@ XML = [
     "/usr/share/wayland-protocols/staging/ext-session-lock/ext-session-lock-v1.xml",
     "/usr/share/wayland-protocols/stable/viewporter/viewporter.xml",
     "/usr/share/wayland-protocols/staging/ext-data-control/ext-data-control-v1.xml",
+    os.path.join(
+        os.path.dirname(os.path.abspath(__file__)),
+        "virtual-keyboard-unstable-v1.xml",
+    ),
 ]
 
 
