@@ -39,11 +39,30 @@ def model_present(data_dir):
     return bool(glob.glob(os.path.join(root, "*.onnx*")))
 
 
-def voice_state(im, is_listening, has_model):
-    """'' (nothing to show), 'ready' or 'listening' for the strip's dot."""
-    if im == "wowtype":
-        return "listening" if is_listening else ("ready" if has_model else "")
-    return ""
+def mic_present(sources):
+    """A real capture device exists: a source that is not an output's
+    monitor (this PipeWire reports monitor_of_sink as null for both)."""
+    return any(not (s.get("name") or "").endswith(".monitor") for s in sources or [])
 
 
-__all__ = ["im_display", "listening", "model_present", "voice_state"]
+def voice_state(im, is_listening, has_model, wow_up=True, mic=True, fcitx_ok=True):
+    """(state, reason) for the strip's dot: '' shows nothing, 'ready' a
+    dim dot, 'listening' red while fcitx5 captures, 'error' amber with
+    the reason for the middle cell. Transcribing and recognition
+    failures never leave WowType — there is no signal to show them."""
+    if not fcitx_ok:
+        return "error", "ime"
+    if im != "wowtype":
+        return "", ""
+    if is_listening:
+        return "listening", ""
+    if not wow_up:
+        return "error", "service"
+    if not has_model:
+        return "error", "model"
+    if not mic:
+        return "error", "mic"
+    return "ready", ""
+
+
+__all__ = ["im_display", "listening", "mic_present", "model_present", "voice_state"]

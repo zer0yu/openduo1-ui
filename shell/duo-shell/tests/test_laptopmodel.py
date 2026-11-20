@@ -323,6 +323,12 @@ class Strip(unittest.TestCase):
             {l.key_id for l in lm.strip_labels(state(strip=STRIP), "", "off")},
         )
 
+    def test_an_error_is_amber_and_the_middle_cell_names_it(self):
+        labels = lm.strip_labels(state(strip=STRIP), "WowType — no microphone", "error")
+        by_id = {l.key_id: l for l in labels}
+        self.assertEqual(by_id["strip:voice"].kind, "voice-error")
+        self.assertEqual(by_id["strip:im"].main, "WowType — no microphone")
+
 
 if __name__ == "__main__":
     unittest.main()

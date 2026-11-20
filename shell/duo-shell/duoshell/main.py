@@ -56,6 +56,7 @@ from .deskmenu import DeskMenu  # noqa: E402
 from .displayprompt import DisplayPrompt  # noqa: E402
 from .dock import Dock, app_index  # noqa: E402
 from .home import HomeScreen  # noqa: E402
+from .i18n import _  # noqa: E402
 from .launcher import AppGrid, watch_apps  # noqa: E402
 from .notifications import NotificationCenter  # noqa: E402
 from .quickmenu import QuickMenu  # noqa: E402
@@ -636,7 +637,18 @@ class Shell:
         """The labels on laptop mode's keyboard panel (duo-wc draws the caps)."""
         if self.voice is None:
             self.voice = voicestatus.VoiceStatus(self.voice_changed)
-        strip = (voicemodel.im_display(self.voice.im, self.voice.mode), self.voice.state)
+        im_text = voicemodel.im_display(self.voice.im, self.voice.mode)
+        if self.voice.state == "error":
+            # The strip's middle cell explains the amber dot.
+            reason = {
+                "service": _("voice service is off"),
+                "model": _("no speech model"),
+                "mic": _("no microphone"),
+                "ime": _("input method service is off"),
+            }.get(self.voice.reason, "")
+            if reason:
+                im_text = "%s — %s" % (im_text or _("IME"), reason)
+        strip = (im_text, self.voice.state)
         laptopkeys.sync(self, self.wc_state, self.laptop_keys_for, strip)
         self.voice.set_enabled(laptopmodel.keys_panel(self.wc_state) is not None)
 

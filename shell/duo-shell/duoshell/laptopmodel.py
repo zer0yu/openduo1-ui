@@ -214,7 +214,8 @@ def strip_labels(state, im="", voice=""):
     input method in force in the middle (fcitx5 names it; a plain
     keyboard-* engine leaves it blank — the layout cell already says it),
     and on the right, next to the exit key, the voice input's dot: dim
-    while WowType stands ready, red while it records."""
+    while WowType stands ready, red while it records, amber when the
+    voice path is broken (the middle cell names why)."""
     lt = summary(state)
     layout = lt.get("layout") if lt else None
     if not isinstance(layout, dict):
@@ -235,7 +236,7 @@ def strip_labels(state, im="", voice=""):
         room = exit_x - 76 - (sx + 120)
         if room > 40:
             out.append(Label("strip:im", sx + 120, sy, room, sh, im, "", "strip-im", 0.36))
-    if voice in ("ready", "listening"):
+    if voice in ("ready", "listening", "error"):
         out.append(
             Label(
                 "strip:voice",
@@ -245,7 +246,10 @@ def strip_labels(state, im="", voice=""):
                 sh,
                 "●",
                 "",
-                "voice-live" if voice == "listening" else "voice-ready",
+                {
+                    "listening": "voice-live",
+                    "error": "voice-error",
+                }.get(voice, "voice-ready"),
                 0.44,
             )
         )

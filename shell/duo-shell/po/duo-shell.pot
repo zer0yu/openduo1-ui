@@ -316,6 +316,26 @@ msgstr ""
 msgid "Don't allow"
 msgstr ""
 
+#: duoshell/main.py:644
+msgid "voice service is off"
+msgstr ""
+
+#: duoshell/main.py:645
+msgid "no speech model"
+msgstr ""
+
+#: duoshell/main.py:646
+msgid "no microphone"
+msgstr ""
+
+#: duoshell/main.py:647
+msgid "input method service is off"
+msgstr ""
+
+#: duoshell/main.py:650
+msgid "IME"
+msgstr ""
+
 #: duoshell/notifications.py:86
 msgid "Notification"
 msgstr ""

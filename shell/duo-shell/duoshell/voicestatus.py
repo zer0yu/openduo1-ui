@@ -37,13 +37,18 @@ WOWTYPE_IFACE = "org.wowtype.Input1"
 
 class VoiceStatus:
     """Watches capture streams and polls the input method while `enabled`
-    (laptop mode); `changed(im, state)` fires on any change."""
+    (laptop mode); `changed(im, state, reason)` fires on any change."""
 
     def __init__(self, changed):
         self.changed = changed
         self.im = ""
         self.mode = ""
         self.state = ""
+        self.reason = ""
+        self.mic = True
+        self.live = False
+        self.wow_up = True
+        self.fcitx_ok = True
         self.bus = None
         self.proc = None
         self.stream = None
@@ -139,16 +144,33 @@ class VoiceStatus:
         _run(["pactl", "-f", "json", "list", "source-outputs"], self._outputs)
 
     def _outputs(self, text):
-        self.looking = False
-        if self.again:
-            self.again = False
-            self._look()
-            return
         try:
             outputs = json.loads(text) if text else []
         except ValueError:
             outputs = []
-        self._report(self.im, self.mode, voicemodel.listening(outputs))
+        self.live = voicemodel.listening(outputs)
+        if self.im == "wowtype":
+            # Whether any microphone exists only matters while the voice
+            # engine could be asked for one.
+            _run(["pactl", "-f", "json", "list", "sources"], self._sources)
+        else:
+            self._finish_look(True)
+
+    def _sources(self, text):
+        try:
+            sources = json.loads(text) if text else []
+        except ValueError:
+            sources = []
+        self._finish_look(voicemodel.mic_present(sources))
+
+    def _finish_look(self, mic):
+        self.looking = False
+        self.mic = mic
+        if self.again:
+            self.again = False
+            self._look()
+            return
+        self._report(self.im, self.mode, self.live, wow_up=self.wow_up)
 
     # -- the input method (Ready) ----------------------------------------------------
 
@@ -167,14 +189,17 @@ class VoiceStatus:
                 self._called,
             )
         else:
-            self._report("", "", self.state == "listening")
+            self._report("", "", self.live)
         return self.enabled
 
     def _called(self, conn, res):
         try:
             im = conn.call_finish(res).unpack()[0] or ""
+            self.fcitx_ok = True
         except GLib.Error:
+            # fcitx5 itself unreachable: the strip must say so, not go blank.
             im = ""
+            self.fcitx_ok = False
         if im == "wowtype":
             conn.call(
                 WOWTYPE_NAME,
@@ -189,21 +214,26 @@ class VoiceStatus:
                 self._mode_reply,
             )
         else:
-            self._report(im, "", self.state == "listening")
+            self.wow_up = True
+            self._report(im, "", self.live)
 
     def _mode_reply(self, conn, res):
         try:
             mode = conn.call_finish(res).unpack()[0] or ""
+            self.wow_up = True
         except GLib.Error:
             mode = ""
-        self._report("wowtype", mode, self.state == "listening")
+            self.wow_up = False
+        self._report("wowtype", mode, self.live, wow_up=self.wow_up)
 
-    def _report(self, im, mode, is_listening):
+    def _report(self, im, mode, is_listening, wow_up=True):
         model = voicemodel.model_present(GLib.get_user_data_dir())
-        state = voicemodel.voice_state(im, is_listening, model)
-        if im != self.im or mode != self.mode or state != self.state:
-            self.im, self.mode, self.state = im, mode, state
-            self.changed(im, state)
+        state, reason = voicemodel.voice_state(
+            im, is_listening, model, wow_up=wow_up, mic=self.mic, fcitx_ok=self.fcitx_ok
+        )
+        if im != self.im or mode != self.mode or state != self.state or reason != self.reason:
+            self.im, self.mode, self.state, self.reason = im, mode, state, reason
+            self.changed(im, state, reason)
 
 
 def _run(argv, done):

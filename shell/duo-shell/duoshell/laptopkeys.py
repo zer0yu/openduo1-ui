@@ -34,6 +34,7 @@ COLOURS = {
     "strip-im": MAIN,
     "voice-ready": CORNER,
     "voice-live": (0.98, 0.30, 0.24),
+    "voice-error": (0.98, 0.64, 0.22),
 }
 
 
@@ -82,6 +83,12 @@ class LaptopKeys(Gtk.Window):
             + laptopmodel.menu_labels(state)
             + laptopmodel.strip_labels(state, *strip)
         )
+        # The voice key cap shares the strip dot's live state.
+        if len(strip) > 1 and strip[1] in ("listening", "error"):
+            mark = "voice-live" if strip[1] == "listening" else "voice-error"
+            for label in self.labels:
+                if label.kind == "voice":
+                    label.kind = mark
         self.area.queue_draw()
         self.present()
 
