@@ -433,6 +433,20 @@ class Helper(unittest.TestCase):
         ):
             self.assertIsNone(helper.laptop_request(bad), bad)
 
+    def test_keyboard_requests(self):
+        self.assertEqual(helper.keyboard_request(["layout", "us"]), {"active": "us"})
+        self.assertEqual(helper.keyboard_request(["layout", "hu"]), {"active": "hu"})
+        for bad in (
+            [],
+            ["layout"],
+            ["layout", "us+nodeadkeys"],
+            ["layout", "us; rm -rf /"],
+            ["layout", "US"],
+            ["other", "us"],
+            ["layout", "us", "extra"],
+        ):
+            self.assertIsNone(helper.keyboard_request(bad), bad)
+
     def test_display_requests(self):
         self.assertEqual(helper.display_request(["on_connect", "ask"]), {"on_connect": "ask"})
         self.assertEqual(helper.display_request(["on_connect", "mirror"]), {"on_connect": "mirror"})

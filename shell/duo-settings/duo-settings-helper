@@ -52,6 +52,8 @@
     duo-settings-helper laptop deck full|touchpad
                                                 its input deck: the whole panel a keyboard,
                                                 or keys over a touchpad (duo-wc keeps it)
+    duo-settings-helper keyboard layout NAME  the seat's XKB group in force (the laptop
+                                                deck's and a keyboard's alike), live
     duo-settings-helper display on_connect ask|desk|mirror
                                                 what a display plugged in is used as
     duo-settings-helper display mirror active|both
@@ -561,6 +563,15 @@ def laptop_request(args):
     return None
 
 
+def keyboard_request(args):
+    """`keyboard ...` -> the arguments of duo-wc's set_keyboard, or None when
+    they are not allowed. Pure. An XKB layout name only (us, hu, de+nodeadkeys
+    is "de": its variant is the list's, not this switch's)."""
+    if len(args) == 2 and args[0] == "layout" and re.fullmatch(r"[a-z]{2,3}", args[1]):
+        return {"active": args[1]}
+    return None
+
+
 def display_request(args):
     """`display ...` -> the arguments of duo-wc's set_external, or None when
     they are not allowed. Pure."""
@@ -870,6 +881,8 @@ def main(argv):
         return subprocess.run([PEN_CHARGER, argv[2]], stdout=subprocess.DEVNULL).returncode
     if argv[:1] == ["laptop"] and laptop_request(argv[1:]) is not None:
         return 0 if wc_admin("set_laptop", **laptop_request(argv[1:])) else 1
+    if argv[:1] == ["keyboard"] and keyboard_request(argv[1:]) is not None:
+        return 0 if wc_admin("set_keyboard", **keyboard_request(argv[1:])) else 1
     if argv[:1] == ["display"] and display_request(argv[1:]) is not None:
         return 0 if wc_admin("set_external", **display_request(argv[1:])) else 1
     if argv[:1] == ["pose"] and tuple(argv[1:]) in POSES:

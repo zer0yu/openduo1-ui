@@ -6,8 +6,8 @@ duo-wc's state for what is on now. duo-wc keeps the two settings itself."""
 
 from gi.repository import Adw, Gtk
 
-from . import system
-from .main import Page, _, run_async, set_quietly, switch_row
+from . import keyboard, system, voice
+from .main import Page, _, combo_row, run_async, select_quietly, set_quietly, switch_row
 
 PANELS = (("DSI-1", _("Left")), ("DSI-2", _("Right")))
 DECKS = (("full", _("Full keyboard")), ("touchpad", _("With touchpad")))
@@ -106,12 +106,62 @@ class LaptopPage(Page):
         self.deck_group.add(row)
         self.now = Adw.ActionRow(title=_("Now"))
         g.add(self.now)
+        # The deck's keys (spec's Keyboard section): the XKB group in
+        # force is a real switch (duo-wc's set_keyboard); the feel rows
+        # describe the deck's real behavior — the highlight is always on
+        # and the da7280's trigger path is not built yet, so no fake
+        # switches.
+        g = self.group(_("Keyboard"))
+        self.layout = combo_row(
+            _("Layout"),
+            [""],
+            on_select=self.pick_layout,
+            subtitle=_("In force on the deck and on a keyboard you connect"),
+        )
+        g.add(self.layout)
+        row = Adw.ActionRow(title=_("Key feedback"), use_markup=False)
+        row.set_subtitle(_("Pressed keys highlight"))
+        row.add_suffix(Gtk.Label(label=_("On"), valign=Gtk.Align.CENTER))
+        g.add(row)
+        self.haptic = switch_row(
+            _("Haptic feedback"),
+            _("A vibration on each key press — the haptics driver's trigger path is not built"),
+        )
+        self.haptic.set_sensitive(False)
+        g.add(self.haptic)
+        # Voice input (the wireframe's section): the voice path's facts —
+        # the key, the service's live state, the microphone it takes.
+        g = self.group(
+            _("Voice input"),
+            _(
+                "WowType's dictation through Fcitx5: hold the voice key, or the on-screen "
+                "keyboard's microphone, to speak."
+            ),
+        )
+        row = Adw.ActionRow(title=_("Voice key"), use_markup=False)
+        row.set_subtitle(_("Hold to dictate; release to transcribe"))
+        row.add_suffix(Gtk.Label(label=_("Right Alt"), valign=Gtk.Align.CENTER))
+        g.add(row)
+        self.voice_row = Adw.ActionRow(title=_("WowType"), use_markup=False)
+        self.voice_value = Gtk.Label(valign=Gtk.Align.CENTER)
+        self.voice_row.add_suffix(self.voice_value)
+        g.add(self.voice_row)
+        self.mic = combo_row(
+            _("Microphone"),
+            [""],
+            on_select=self.pick_mic,
+            subtitle=_("The source WowType captures"),
+        )
+        g.add(self.mic)
+        self.mic_names = []
+        self.layout_names = []
 
     def shown(self):
         self.every(2, self.refresh)
 
     def refresh(self):
-        lt = system.wc_state().get("laptop") or {}
+        st = system.wc_state()
+        lt = st.get("laptop") or {}
         set_quietly(self.on, bool(lt.get("on")))
         set_quietly(self.auto, bool(lt.get("auto")))
         self._quiet = True
@@ -121,6 +171,42 @@ class LaptopPage(Page):
         self.deck_group.set_visible(deck is not None)
         self.deck_buttons.get(deck, self.deck_buttons["full"]).set_active(True)
         self._quiet = False
+        # The layout combo follows duo-wc's list and its group in force.
+        kbd = st.get("keyboard") or {}
+        entries = kbd.get("layouts") or []
+        self.layout_names = [e.get("layout", "") for e in entries]
+        labels = [keyboard.name(e.get("layout", ""), e.get("variant", "")) for e in entries]
+        self.layout._quiet = True
+        self.layout.set_model(Gtk.StringList.new(labels or [""]))
+        self.layout._quiet = False
+        self.layout.set_sensitive(bool(labels))
+        select_quietly(self.layout, int(kbd.get("active") or 0))
+        # The voice rows' live state: the same signals the deck's strip
+        # reads (voicestatus.py — it says why these are the observable ones).
+        state, mode = voice.status(
+            system.bus_name_owned("org.fcitx.Fcitx5"),
+            system.bus_name_owned("org.wowtype.Input"),
+            system.wowtype_mode(),
+            system.capturing(),
+        )
+        self.voice_value.set_label(
+            {
+                "listening": _("Listening"),
+                "ready": _("Ready"),
+                "off": _("Not running"),
+            }[state]
+            + (" · " + mode if mode else "")
+        )
+        # The microphone list from PipeWire; hidden when there are no real
+        # sources to pick between.
+        labels, self.mic_names, selected = voice.source_names(
+            system.sources(), system.default_source()
+        )
+        self.mic.set_visible(bool(labels))
+        self.mic._quiet = True
+        self.mic.set_model(Gtk.StringList.new(labels or [""]))
+        self.mic._quiet = False
+        select_quietly(self.mic, selected)
         if lt.get("on"):
             self.now.set_subtitle(
                 _("Desktop on the left screen, keyboard on the right")
@@ -139,6 +225,31 @@ class LaptopPage(Page):
             if on
             else _("Could not turn laptop mode off"),
         )
+
+    def pick_layout(self, index):
+        """The Layout combo: the seat's XKB group in force (duo-wc's
+        set_keyboard — privileged, through the helper)."""
+        if index >= len(self.layout_names):
+            return
+
+        def done(ok, _o):
+            if not ok:
+                self.toast(_("Could not switch the layout"))
+            self.refresh()
+
+        run_async(
+            ["sudo", "-n", system.HELPER, "keyboard", "layout", self.layout_names[index]],
+            done,
+        )
+
+    def pick_mic(self, index):
+        """The Microphone combo: PipeWire's default source (what WowType's
+        capture lands on)."""
+        if index >= len(self.mic_names):
+            return
+        if not system.set_default_source(self.mic_names[index]):
+            self.toast(_("Could not set the microphone"))
+        self.refresh()
 
     def helper(self, args, failed):
         def done(ok, _o):

@@ -205,6 +205,79 @@ def set_default_sink(name):
     return run(["pactl", "set-default-sink", name])[0]
 
 
+def parse_sources(text):
+    """`pactl -f json list sources` -> [(name, description)] of the real
+    microphones (the monitors record nothing by themselves)."""
+    try:
+        sources = json.loads(text)
+    except ValueError:
+        return []
+    return [
+        (s.get("name", ""), s.get("description") or s.get("name", ""))
+        for s in sources
+        if not s.get("name", "").endswith(".monitor")
+    ]
+
+
+def sources():
+    ok, out = run(["pactl", "-f", "json", "list", "sources"])
+    return parse_sources(out) if ok else []
+
+
+def default_source():
+    ok, out = run(["pactl", "get-default-source"])
+    return out.strip() if ok else None
+
+
+def set_default_source(name):
+    return run(["pactl", "set-default-source", name])[0]
+
+
+def parse_capture(text):
+    """`pactl -f json list source-outputs` -> True while a capture stream
+    records (the voice path's is an fcitx5 one; any capture means the mic
+    is taken)."""
+    try:
+        outputs = json.loads(text)
+    except ValueError:
+        return False
+    for out in outputs:
+        props = out.get("properties") or {}
+        name = props.get("application.name") or props.get("node.name") or ""
+        if "fcitx5" in name:
+            return True
+    return False
+
+
+def capturing():
+    ok, out = run(["pactl", "-f", "json", "list", "source-outputs"])
+    return parse_capture(out) if ok else False
+
+
+def bus_name_owned(name):
+    """A D-Bus session name has an owner — no activation (`busctl status`
+    asks the broker only), so a missing service stays missing."""
+    return run(["busctl", "--user", "status", name], timeout=5)[0]
+
+
+def wowtype_mode():
+    """WowType's language mode ("zh"/"en") over its D-Bus API, or None."""
+    ok, out = run(
+        [
+            "busctl",
+            "--user",
+            "call",
+            "org.wowtype.Input",
+            "/org/wowtype/Input",
+            "org.wowtype.Input1",
+            "Mode",
+        ],
+        timeout=5,
+    )
+    m = re.search(r'"([^"]*)"', out)
+    return m.group(1) if ok and m else None
+
+
 # -- date and time --------------------------------------------------------------
 
 
