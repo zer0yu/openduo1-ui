@@ -4,27 +4,45 @@ import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from duoshell.oskpolicy import History, button_hides, button_lit  # noqa: E402
+from duoshell.oskpolicy import History, button_hides, button_lit, tile  # noqa: E402
 
 
 class Lit(unittest.TestCase):
     def test_lit_on_its_panel_only(self):
-        self.assertTrue(button_lit(True, False, "DSI-1", "DSI-1"))
-        self.assertFalse(button_lit(True, False, "DSI-1", "DSI-2"))
+        self.assertTrue(button_lit(True, False, "DSI-1", "DSI-1", False))
+        self.assertFalse(button_lit(True, False, "DSI-1", "DSI-2", False))
 
     def test_hidden_is_not_lit(self):
-        self.assertFalse(button_lit(False, False, "DSI-1", "DSI-1"))
-        self.assertFalse(button_lit(None, False, None, "DSI-1"))
+        self.assertFalse(button_lit(False, False, "DSI-1", "DSI-1", False))
+        self.assertFalse(button_lit(None, False, None, "DSI-1", False))
 
     def test_put_away_or_held_back_is_lit_nowhere(self):
         # squeekboard says visible (its start-up blink, or a tap beside the
         # field), duo-wc shows nothing: osk_away, no osk_output.
-        self.assertFalse(button_lit(True, True, None, "DSI-1"))
-        self.assertFalse(button_lit(True, True, None, "DSI-2"))
+        self.assertFalse(button_lit(True, True, None, "DSI-1", False))
+        self.assertFalse(button_lit(True, True, None, "DSI-2", False))
 
     def test_overview_open_lights_every_panel(self):
-        self.assertTrue(button_lit(True, False, None, "DSI-1"))
-        self.assertTrue(button_lit(True, False, None, "DSI-2"))
+        self.assertTrue(button_lit(True, False, None, "DSI-1", False))
+        self.assertTrue(button_lit(True, False, None, "DSI-2", False))
+
+    def test_laptop_mode_is_lit_nowhere(self):
+        # The laptop deck types: duo-wc shows no OSK (osk_output None, same
+        # as the task overview's), the keyboard still says visible; the
+        # greyed button does not claim it.
+        self.assertFalse(button_lit(True, False, None, "DSI-1", True))
+        self.assertFalse(button_lit(True, False, None, "DSI-2", True))
+        self.assertFalse(button_lit(False, False, None, "DSI-1", True))
+
+
+class Tile(unittest.TestCase):
+    def test_laptop_mode_greys_and_says_why(self):
+        self.assertEqual(tile(True, True), (False, "Laptop mode"))
+        self.assertEqual(tile(True, False), (False, "Laptop mode"))
+
+    def test_outside_laptop_the_osk_state_shows(self):
+        self.assertEqual(tile(False, True), (True, "Shown"))
+        self.assertEqual(tile(False, False), (True, "Hidden"))
 
 
 class Button(unittest.TestCase):

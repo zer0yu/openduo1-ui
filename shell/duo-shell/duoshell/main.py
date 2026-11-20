@@ -32,6 +32,7 @@ from . import (  # noqa: E402
     homemodel,
     keyboardmodel,
     laptopkeys,
+    laptopmodel,
     launchermodel,
     lockpad,
     lockstore,
@@ -995,6 +996,10 @@ class Shell:
         """The bar's keyboard button: hides the keyboard if it is shown on
         this panel, otherwise shows it (duo-wc puts it on the panel of the
         keyboard focus, which the tap on this bar just moved here)."""
+        if laptopmodel.summary(self.wc_state) is not None:
+            # The button greys in laptop mode; a stale click still must not
+            # summon an OSK the laptop deck replaced (spec 43.2).
+            return
         hide = oskpolicy.button_hides(self.osk_history, GLib.get_monotonic_time() / 1e6, connector)
         if not hide:
             # The keyboard comes up on THIS panel: it goes where the focus is.
@@ -1112,6 +1117,10 @@ class Shell:
                 self.sync_laptop()
                 self.sync_desks()
                 self.refresh_docks(force=True)
+                # The bars' keyboard button and the Keyboard tile follow
+                # the mode (they grey while the laptop deck types).
+                self.refresh()
+                self.refresh_quicks()
             if "displays" in changed:
                 # A display plugged, unplugged, or switched (desk / mirror).
                 self.sync_desks()

@@ -52,6 +52,7 @@ from . import (
     hotspotmodel,
     laptopmodel,
     mobilemodel,
+    oskpolicy,
     penscroll,
     quickpages,
     system,
@@ -571,7 +572,16 @@ class QuickMenu(Gtk.Window):
         self.refresh_torch()
 
         kb = bool(st.get("keyboard"))
-        self.keyboard.show(kb, _("Shown") if kb else _("Hidden"))
+        # In laptop mode the input deck, not the OSK, is the keyboard: the
+        # tile greys and says so instead of toggling nothing (spec 43.4).
+        sensitive, sub = oskpolicy.tile(laptopmodel.summary(wcs) is not None, kb)
+        labels = {
+            "Shown": _("Shown"),
+            "Hidden": _("Hidden"),
+            "Laptop mode": _("Laptop mode"),
+        }
+        self.keyboard.show(sensitive and kb, labels.get(sub, sub))
+        self.keyboard.set_sensitive(sensitive)
 
         gap = wcs.get("hinge_gap", "on") == "on"
         self.gap.show(gap, _("On") if gap else _("Off"))
@@ -823,6 +833,10 @@ class QuickMenu(Gtk.Window):
         system.helper("panels", nxt, done=done)
 
     def toggle_keyboard(self):
+        # The tile greys in laptop mode; a stale tap still must not summon
+        # an OSK the laptop deck replaced.
+        if laptopmodel.summary(self.shell.wc_state) is not None:
+            return
         self.shell.keyboard.set_visible(not self.shell.state.get("keyboard"))
         self.close_menu()
 

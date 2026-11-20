@@ -15,7 +15,7 @@ notification icons, opens the quick menu on this panel.
 from gi.repository import GLib, Gtk
 from gi.repository import Gtk4LayerShell as LayerShell
 
-from . import mobilemodel, oskpolicy, status, timefmt
+from . import laptopmodel, mobilemodel, oskpolicy, status, timefmt
 from .i18n import _
 from .widgets import icon_image
 
@@ -226,12 +226,27 @@ class StatusBar(Gtk.Window):
         charging = state in ("Charging", "Full")
         self.battery.set_tooltip_text(_("Charging") if charging else _("On battery"))
 
+        laptop_on = laptopmodel.summary(self.shell.wc_state) is not None
         if oskpolicy.button_lit(
-            st.get("keyboard"), st.get("osk_away"), st.get("osk_output"), self.connector()
+            st.get("keyboard"),
+            st.get("osk_away"),
+            st.get("osk_output"),
+            self.connector(),
+            laptop_on,
         ):
             self.keyboard.add_css_class("on")
         else:
             self.keyboard.remove_css_class("on")
+        # In laptop mode the deck, not the OSK, is the keyboard: the button
+        # greys and says why instead of summoning nothing (spec 43.4).
+        self.keyboard.set_sensitive(not laptop_on)
+        if laptop_on:
+            # Translators: the greyed keyboard button's hint in laptop mode.
+            keyboard_tip = _("Keyboard — the laptop deck is in use")
+        else:
+            keyboard_tip = _("Keyboard")
+        self.keyboard.set_tooltip_text(keyboard_tip)
+        self.keyboard.update_property([Gtk.AccessibleProperty.LABEL], [keyboard_tip])
         if st.get("grid_open_on") == self.connector():
             self.apps.add_css_class("on")
         else:

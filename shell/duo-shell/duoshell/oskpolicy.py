@@ -41,10 +41,22 @@ def button_hides(history, now, panel):
     return bool(visible) and where in (None, panel)
 
 
-def button_lit(visible, away, osk_output, panel):
+def button_lit(visible, away, osk_output, panel, laptop_on):
     """Whether the keyboard button on `panel` is lit: the keyboard says
     `visible` and duo-wc shows it there (`osk_output`; None while the task
     overview is open: lit on every panel). Put away by duo-wc (`away`: a tap
     beside the field, or the keyboard's blink when it starts, held back) it
-    is shown nowhere, though the keyboard says visible."""
-    return bool(visible) and not away and osk_output in (None, panel)
+    is shown nowhere, though the keyboard says visible. In laptop mode the
+    input deck, not the OSK, is the keyboard: `osk_output` is None too, and
+    the button — greyed then — is never lit."""
+    return bool(visible) and not away and not laptop_on and osk_output in (None, panel)
+
+
+def tile(laptop_on, visible):
+    """(sensitive, sub) for the quick menu's Keyboard tile and the bar's
+    keyboard button: in laptop mode the input deck, not the on-screen
+    keyboard, is the keyboard (spec 43.2), so the affordance greys and says
+    why instead of promising an OSK it cannot summon."""
+    if laptop_on:
+        return False, "Laptop mode"
+    return True, "Shown" if visible else "Hidden"
