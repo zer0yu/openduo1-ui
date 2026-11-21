@@ -1681,8 +1681,8 @@ live one, `kbdlayout.rs` the seat's keyboard layouts.
   left (only with more than one layout configured: it shows the layout in
   force and, tapped, brings up the list of layouts — one layout needs no
   selector, so the cell is not drawn then), the **IME cell** (a tap
-  broadcasts `laptop_ime` — duo-shell cycles fcitx5/WowType, duo-wc knows
-  nothing of input methods) and the **deck switch** (`Pad`/`Full`: a tap
+  broadcasts `laptop_ime` — duo-shell toggles WowType's 中/EN mode,
+  duo-wc knows nothing of input methods) and the **deck switch** (`Pad`/`Full`: a tap
   runs `set_laptop_deck`, the same path as `duoctl set_laptop deck`).
   `laptop_auto`, `laptop_keys` and `laptop_deck` change live (`duoctl
   set_laptop auto on keys DSI-1 deck touchpad`) and duo-wc keeps them in

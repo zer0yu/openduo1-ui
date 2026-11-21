@@ -21,10 +21,11 @@
                                     a negative gap puts the second down BEFORE the lift)
 
 Positions are fractions of the panel (0..1, x right, y down, the panel's own
-unrotated frame). The tool clones the duo2-touchd device of that panel
-("Surface Duo 2 Touchscreen Left/Right") with evemu-device: the clone has the
-same name, so udev gives it the same WL_OUTPUT and duo-wc maps it to the same
-panel, and writes the touch into it event by event with the planned timing
+unrotated frame). The tool clones the touchscreen device of that panel
+("Surface Duo 2 Touchscreen Left/Right" on the Duo 2, IPTSD's virtual
+touchscreens on the Duo 1) with evemu-device: the clone has the same name,
+so udev gives it the same WL_OUTPUT and duo-wc maps it to the same panel,
+and writes the touch into it event by event with the planned timing
 (evemu-play delivered a whole tap at once, a zero-length touch no finger
 makes, which GTK sometimes ignores). The clone is removed at the end. Needs
 evemu-tools.
@@ -38,24 +39,30 @@ import sys
 import tempfile
 import time
 
-NAMES = {"left": "Surface Duo 2 Touchscreen Left", "right": "Surface Duo 2 Touchscreen Right"}
+# The names a panel's touchscreen reports, Duo 2's duo2-touchd devices
+# first: left is the panel udev maps to DSI-2, right the one on DSI-1.
+NAMES = {
+    "left": ("Surface Duo 2 Touchscreen Left", "IPTSD Virtual Touchscreen 045E:0C01"),
+    "right": ("Surface Duo 2 Touchscreen Right", "IPTSD Virtual Touchscreen 045E:0C02"),
+}
 EV_SYN, EV_KEY, EV_ABS = 0, 1, 3
 ABS_X, ABS_Y = 0x00, 0x01
 ABS_MT_SLOT, ABS_MT_POSITION_X, ABS_MT_POSITION_Y, ABS_MT_TRACKING_ID = 0x2F, 0x35, 0x36, 0x39
 BTN_TOUCH = 0x14A
 
 
-def find_device(name):
-    for entry in sorted(os.listdir("/sys/class/input")):
-        if not entry.startswith("event"):
-            continue
-        try:
-            with open("/sys/class/input/%s/device/name" % entry) as f:
-                if f.read().strip() == name:
-                    return "/dev/input/" + entry
-        except OSError:
-            continue
-    raise SystemExit("no input device named %r" % name)
+def find_device(names):
+    for name in names if isinstance(names, tuple) else (names,):
+        for entry in sorted(os.listdir("/sys/class/input")):
+            if not entry.startswith("event"):
+                continue
+            try:
+                with open("/sys/class/input/%s/device/name" % entry) as f:
+                    if f.read().strip() == name:
+                        return "/dev/input/" + entry
+            except OSError:
+                continue
+    raise SystemExit("no input device named %r" % (names,))
 
 
 def ranges(description):

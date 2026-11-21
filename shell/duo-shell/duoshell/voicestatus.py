@@ -8,6 +8,10 @@ captures — Listening. Ready is the voice engine being the input method in
 force with its speech model downloaded; Transcribing and Error stay
 inside WowType, there is no stable way to see them.
 
+The strip's input-method control flips WowType's own language mode
+(org.wowtype.Input1.Mode, 中/EN) — it never walks the fcitx5 engine list:
+keyboard-us exists only for the fields fcitx5 keeps IMs out of.
+
 The input method in force comes from fcitx5's Controller1.CurrentInputMethod
 on the session bus — a method, not a property, so a slow poll while laptop
 mode shows the strip (the whole watcher is off outside laptop mode).
@@ -219,7 +223,7 @@ class VoiceStatus:
             # A context just focused on another IM while the request
             # stood: ask again — SetCurrentIM applies to the focused
             # context, so the request made with none up never landed.
-            self._set_im(self.asking[0], self.asking[1])
+            self._set_mode(self.asking[1])
             return
         if im:
             self.asking = (im, "")
@@ -253,33 +257,50 @@ class VoiceStatus:
     # -- the strip's IME button -------------------------------------------------------
 
     def cycle_im(self):
-        """One tap on the strip's input-method cell (or the layout key):
-        English keyboard -> WowType 中 -> WowType EN -> English keyboard
-        (voicemodel.next_im)."""
+        """One tap on the strip's input-method cell: WowType 中 <-> EN
+        (voicemodel.next_mode). The input method stays wowtype — only
+        its Mode flips; the toggle never goes through keyboard-us."""
         self._bus()
         if self.bus is None:
             self.fcitx_ok = False
             self._report(self.im, self.mode, self.live)
             return
-        im, mode = voicemodel.next_im(self.im, self.mode)
-        self._set_im(im, mode)
+        self._set_mode(voicemodel.next_mode(self.mode))
 
-    def _set_im(self, im, mode):
-        """Ask fcitx5 for `im` (and WowType for `mode`): the tap's request,
-        or the same request delivered late to a just-focused context."""
-        self.asking = (im, mode)
+    def _set_mode(self, mode):
+        """Ask WowType for `mode` — and, while a focused context sits on
+        another engine, fcitx5 for wowtype first: the tap's request, or
+        the same request delivered late to a just-focused context."""
+        self.asking = ("wowtype", mode)
+        if not self.no_ic and self.im and self.im != "wowtype":
+            self.bus.call(
+                FCITX_NAME,
+                FCITX_PATH,
+                FCITX_IFACE,
+                "SetCurrentIM",
+                GLib.Variant("(s)", ("wowtype",)),
+                None,
+                Gio.DBusCallFlags.NONE,
+                2000,
+                None,
+                self._im_set,
+                mode,
+            )
+        else:
+            self._wow_mode(mode)
+
+    def _wow_mode(self, mode):
         self.bus.call(
-            FCITX_NAME,
-            FCITX_PATH,
-            FCITX_IFACE,
-            "SetCurrentIM",
-            GLib.Variant("(s)", (im,)),
-            None,
+            WOWTYPE_NAME,
+            WOWTYPE_PATH,
+            WOWTYPE_IFACE,
+            "SetMode",
+            GLib.Variant("(s)", (mode,)),
+            GLib.VariantType.new("(s)"),
             Gio.DBusCallFlags.NONE,
             2000,
             None,
-            self._im_set,
-            mode,
+            self._mode_set,
         )
 
     def _im_set(self, conn, res, mode):
@@ -292,18 +313,7 @@ class VoiceStatus:
             self._report(self.im, self.mode, self.live)
             return
         if mode:
-            conn.call(
-                WOWTYPE_NAME,
-                WOWTYPE_PATH,
-                WOWTYPE_IFACE,
-                "SetMode",
-                GLib.Variant("(s)", (mode,)),
-                GLib.VariantType.new("(s)"),
-                Gio.DBusCallFlags.NONE,
-                2000,
-                None,
-                self._mode_set,
-            )
+            self._wow_mode(mode)
         else:
             self._poll()
 

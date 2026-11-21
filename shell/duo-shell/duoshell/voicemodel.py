@@ -4,8 +4,9 @@
 import glob
 import os
 
-# What the strip names the engines it knows. `keyboard-us` is the plain
-# English engine in the strip button's cycle.
+# What the strip names the engines it knows. `keyboard-us` is not a
+# state of its own any more; it still shows while a password field
+# reports it (fcitx5 keeps IMs out of those).
 IM_NAMES = {"keyboard-us": "English", "wowtype": "WowType 拼音"}
 
 # An engine's language mode (WowType's org.wowtype.Input1.Mode): the
@@ -26,15 +27,11 @@ def im_display(name, mode=""):
     return text
 
 
-def next_im(name, mode=""):
-    """The strip button's cycle: English keyboard -> WowType 中 ->
-    WowType EN -> English keyboard. An engine outside the cycle (a `rime`,
-    say) enters it at WowType 中."""
-    if name != "wowtype":
-        return "wowtype", "zh"
-    if mode == "zh":
-        return "wowtype", "en"
-    return "keyboard-us", ""
+def next_mode(mode=""):
+    """The strip button's toggle: WowType 中 <-> WowType EN. The input
+    method stays wowtype; only its Mode flips. A lost or unknown mode
+    enters at EN — the deterministic default."""
+    return "zh" if mode == "en" else "en"
 
 
 def listening(outputs):
@@ -84,6 +81,6 @@ __all__ = [
     "listening",
     "mic_present",
     "model_present",
-    "next_im",
+    "next_mode",
     "voice_state",
 ]
