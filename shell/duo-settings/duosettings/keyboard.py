@@ -114,13 +114,23 @@ def move(sources, index, step):
     return out
 
 
+def is_xkb(source):
+    """An explicit xkb layout entry: `presage:en` types on US but is the
+    on-screen keyboard's word-completion source, not a layout entry."""
+    try:
+        kind, _ident = source
+    except (TypeError, ValueError):
+        return False
+    return kind == "xkb"
+
+
 def remove(sources, index):
-    """The list without entry `index`; None when it is the last layout (a
-    keyboard needs one)."""
+    """The list without entry `index`; None when it is the last xkb layout
+    (a keyboard needs one)."""
     if not 0 <= index < len(sources):
         return None
     out = list(sources[:index]) + list(sources[index + 1 :])
-    if not layouts(out):
+    if not any(is_xkb(s) for s in out):
         return None
     return out
 

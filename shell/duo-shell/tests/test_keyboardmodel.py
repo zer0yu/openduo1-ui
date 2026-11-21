@@ -68,9 +68,9 @@ class Layouts(unittest.TestCase):
 
 class Migrate(unittest.TestCase):
     def test_hungarian_goes_us_stays(self):
-        # The v1.3 default drops Hungarian; what remains already types US
-        # (the word completion's layout), so nothing is inserted.
-        self.assertEqual(km.migrated(OLD), [("ibus", "presage:en")])
+        # The v1.3 default drops Hungarian; no xkb layout is left then, so
+        # `us` is inserted before the word-completion source.
+        self.assertEqual(km.migrated(OLD), [("xkb", "us"), ("ibus", "presage:en")])
         self.assertEqual(km.layouts(km.migrated(OLD)), [("us", "")])
         # Nothing Hungarian: unchanged.
         self.assertEqual(km.migrated(DEFAULT), DEFAULT)
@@ -85,8 +85,11 @@ class Migrate(unittest.TestCase):
         # Only Hungarian: US fills the emptied list; a variant goes too.
         self.assertEqual(km.migrated([("xkb", "hu")]), [("xkb", "us")])
         self.assertEqual(km.migrated([("xkb", "hu+nodeadkeys")]), [("xkb", "us")])
-        # Word completion alone is a US layout already: no xkb source added.
-        self.assertEqual(km.migrated([("ibus", "presage:en")]), [("ibus", "presage:en")])
+        # Word completion alone types US but is no xkb entry: `us` is
+        # inserted before it.
+        self.assertEqual(
+            km.migrated([("ibus", "presage:en")]), [("xkb", "us"), ("ibus", "presage:en")]
+        )
 
 
 if __name__ == "__main__":

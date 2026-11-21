@@ -23,8 +23,9 @@ class KeyboardLayouts(unittest.TestCase):
         self.assertEqual(kb.move(DEFAULT, 1, -1), [("ibus", "presage:en"), ("xkb", "us")])
         self.assertIsNone(kb.move(DEFAULT, 0, -1))
         self.assertIsNone(kb.move(DEFAULT, 1, 1))
-        self.assertEqual(kb.remove(DEFAULT, 0), [("ibus", "presage:en")])
-        # The last layout stays.
+        self.assertIsNone(kb.remove(DEFAULT, 0))
+        # Word completion stays removable; the last xkb layout stays.
+        self.assertEqual(kb.remove(DEFAULT, 1), [("xkb", "us")])
         self.assertIsNone(kb.remove([("xkb", "us")], 0))
         self.assertIsNone(kb.remove([("xkb", "us"), ("ibus", "anthy")], 0))
         self.assertIsNone(kb.remove(DEFAULT, 5))

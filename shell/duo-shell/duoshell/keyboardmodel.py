@@ -121,12 +121,22 @@ def needs_push(sources, state):
     return bool(entries) and entries != wc_layouts(state)
 
 
+def is_xkb(source):
+    """An explicit xkb layout entry: `presage:en` types on US but is the
+    on-screen keyboard's word-completion source, not a layout entry."""
+    try:
+        kind, _ident = source
+    except (TypeError, ValueError):
+        return False
+    return kind == "xkb"
+
+
 def migrated(sources):
     """The system's list without Hungarian (an old default's layout): every
     other source kept in order, `us` inserted first when no xkb layout is
     left (a keyboard needs one). Equal to `sources` when none was there."""
     out = [s for s in sources or [] if not (xkb_of_source(s) or (None,))[0] == "hu"]
-    if not layouts(out):
+    if not any(is_xkb(s) for s in out):
         out.insert(0, source_of("us"))
     return out
 
