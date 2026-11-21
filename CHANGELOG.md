@@ -40,10 +40,14 @@ Development state: `0.1.0-dev`. The first public release will be 0.1.0.
   (the preference is kept). The state publishes `ext_pointer` and
   `deck_suspended`; Duo Settings > Laptop mode names the two decks
   Keyboard only / Keyboard + touchpad and says why the deck is off.
-- Laptop Mode's deck wears a light frosted-glass look: calm blue-gray
-  background, near-white caps with dark-ink labels, gray modifiers,
-  light-blue strip controls, a green voice key, accent-tinted pressed and
-  latched states, soft shadows under the strip and the touchpad.
+- Laptop Mode's deck wears an Apple-like dark look: a near-black tray,
+  mid-gray character caps, darker modifier and function caps, near-white
+  labels, accent-blue action controls, a green voice key, and soft shadows
+  under the strip and the touchpad.
+- The strip's input-method cell also works with nothing focused: Fcitx5's
+  `CurrentInputMethod` is per input context and comes back empty without
+  one, so a tap used to silently do nothing; the shell now tracks the IM
+  it last asked for and cycles and labels from that.
 
 ### Shell & Settings
 - Touch-first home screen, app drawer, on-screen keyboard with word completion

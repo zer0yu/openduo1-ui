@@ -334,7 +334,9 @@ layouts Hungarian + English, completion on).
   — the XKB group in force on the left, the focused input method on the
   **IME cap** (a real duo-wc hitbox; a tap makes duo-wc broadcast
   `laptop_ime` and the shell calls `SetCurrentIM`/`SetMode`, cycling
-  English -> `WowType 拼音·中` -> `WowType 拼音·EN`), the **deck switch**
+  English -> `WowType 拼音·中` -> `WowType 拼音·EN`; fcitx5's
+  `CurrentInputMethod` is per input context, so with nothing focused the
+  shell cycles and labels from the IM it last asked for), the **deck switch**
   cap (`Pad`/`Full`, tapped it swaps `laptop_deck`), a voice dot between
   it and the Exit control: grey for ready, red while an `fcitx5` capture
   stream exists (the voice key held), amber for an error the IME cell then

@@ -43,6 +43,10 @@ class VoiceStatus:
         self.changed = changed
         self.im = ""
         self.mode = ""
+        # What the strip last asked fcitx5/WowType for: without a focused
+        # input context CurrentInputMethod reports "", so the cycle and
+        # the label fall back to this.
+        self.asking = None
         self.state = ""
         self.reason = ""
         self.mic = True
@@ -200,6 +204,13 @@ class VoiceStatus:
             # fcitx5 itself unreachable: the strip must say so, not go blank.
             im = ""
             self.fcitx_ok = False
+        if not im and self.fcitx_ok and self.asking is not None:
+            # No focused input context: fcitx5 reports "", the IM the
+            # strip last asked for is the best known state.
+            self._report(self.asking[0], self.asking[1], self.live)
+            return
+        if im:
+            self.asking = (im, "")
         if im == "wowtype":
             conn.call(
                 WOWTYPE_NAME,
@@ -224,6 +235,7 @@ class VoiceStatus:
         except GLib.Error:
             mode = ""
             self.wow_up = False
+        self.asking = ("wowtype", mode)
         self._report("wowtype", mode, self.live, wow_up=self.wow_up)
 
     # -- the strip's IME button -------------------------------------------------------
@@ -237,6 +249,7 @@ class VoiceStatus:
             self._report(self.im, self.mode, self.live)
             return
         im, mode = voicemodel.next_im(self.im, self.mode)
+        self.asking = (im, mode)
         self.bus.call(
             FCITX_NAME,
             FCITX_PATH,
@@ -257,6 +270,7 @@ class VoiceStatus:
             self.fcitx_ok = True
         except GLib.Error:
             self.fcitx_ok = False
+            self.asking = None
             self._report(self.im, self.mode, self.live)
             return
         if mode:

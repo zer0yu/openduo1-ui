@@ -1193,45 +1193,45 @@ pub fn keyboard_scene(
     elements
 }
 
-/// The keyboard panel's background: the light frosted-glass deck's calm
-/// blue-gray (between the design's #c8d6eb and #90a9d0; a gradient is not
-/// one solid element, so a solid mid-tone carries the same read).
-const BACKGROUND: [f32; 4] = [0.686, 0.757, 0.875, 1.0];
+/// The keyboard panel's background: the dark deck's near-black tray
+/// (the black-keyboard look — mid-grey letter caps, darker modifiers,
+/// light labels, in Apple's dark keyboard family).
+const BACKGROUND: [f32; 4] = [0.028, 0.032, 0.042, 1.0];
 
 /// White at `alpha`, premultiplied.
 fn white(alpha: f32) -> [f32; 4] {
     [alpha, alpha, alpha, alpha]
 }
 
-/// The light deck's cap palette (the design's frosted-glass keys: a
-/// near-white cap with a light edge on the blue-gray, the modifiers a
-/// shade grayer, the strip's controls a light blue, the voice key a light
-/// green; pressed and latched keep the accent, light enough that the
-/// dark-ink labels stay readable).
-const CAP_FILL: [f32; 4] = tint_const([0.965, 0.973, 0.990], 0.94);
-const CAP_EDGE: [f32; 4] = tint_const([1.0, 1.0, 1.0], 0.70);
-const MOD_FILL: [f32; 4] = tint_const([0.898, 0.925, 0.965], 0.90);
-const MOD_EDGE: [f32; 4] = tint_const([1.0, 1.0, 1.0], 0.55);
-const ACT_FILL: [f32; 4] = tint_const([0.867, 0.914, 1.000], 0.92);
-const ACT_EDGE: [f32; 4] = premul_const(0.45);
-const VOICE_FILL: [f32; 4] = tint_const([0.855, 0.965, 0.890], 0.92);
-const VOICE_EDGE: [f32; 4] = tint_const([0.094, 0.482, 0.227], 0.55);
-const STRIP_FILL: [f32; 4] = tint_const([1.0, 1.0, 1.0], 0.50);
-const STRIP_EDGE: [f32; 4] = tint_const([1.0, 1.0, 1.0], 0.65);
-const PAD_FILL: [f32; 4] = tint_const([0.940, 0.960, 0.990], 0.72);
-const PAD_TOUCH_FILL: [f32; 4] = tint_const([0.970, 0.980, 1.000], 0.85);
+/// The dark deck's cap palette (the black-keyboard look: letter caps a
+/// mid grey like iOS's dark #3e3e40–#565658 letter plates, the modifiers
+/// the darker #2c2c2e function shade, the strip's controls accent-tinted,
+/// the voice key a deep green; every edge a darker rim so the caps read
+/// as keys on the near-black tray).
+const CAP_FILL: [f32; 4] = rgb_const(0.263, 0.267, 0.290);
+const CAP_EDGE: [f32; 4] = rgb_const(0.184, 0.188, 0.208);
+const MOD_FILL: [f32; 4] = rgb_const(0.173, 0.173, 0.192);
+const MOD_EDGE: [f32; 4] = rgb_const(0.106, 0.106, 0.125);
+const ACT_FILL: [f32; 4] = premul_const(0.45);
+const ACT_EDGE: [f32; 4] = premul_const(1.0);
+const VOICE_FILL: [f32; 4] = rgb_const(0.153, 0.302, 0.196);
+const VOICE_EDGE: [f32; 4] = rgb_const(0.302, 0.651, 0.373);
+const STRIP_FILL: [f32; 4] = rgb_const(0.122, 0.125, 0.145);
+const STRIP_EDGE: [f32; 4] = rgb_const(0.063, 0.067, 0.078);
+const PAD_FILL: [f32; 4] = rgb_const(0.094, 0.098, 0.114);
+const PAD_TOUCH_FILL: [f32; 4] = rgb_const(0.141, 0.145, 0.165);
 
-const fn tint_const(rgb: [f32; 3], a: f32) -> [f32; 4] {
-    [rgb[0] * a, rgb[1] * a, rgb[2] * a, a]
+const fn rgb_const(r: f32, g: f32, b: f32) -> [f32; 4] {
+    [r, g, b, 1.0]
 }
 
 const fn premul_const(a: f32) -> [f32; 4] {
     [ACCENT[0] * a, ACCENT[1] * a, ACCENT[2] * a, a]
 }
 
-/// The key caps and the touchpad, front to back (a pressed cap tinted in
-/// the accent colour, the latched modifiers and Caps Lock ringed; the
-/// strip and the touchpad sit on a soft shadow).
+/// The key caps and the touchpad, front to back (a pressed cap in the
+/// accent colour, the latched modifiers and Caps Lock ringed; the strip
+/// and the touchpad sit on a soft shadow).
 fn key_elements(
     laptop: &mut Laptop,
     renderer: &mut GlesRenderer,
@@ -1262,7 +1262,7 @@ fn key_elements(
         out.push(laptop.gfx.rounded(
             renderer,
             "lt/strip/shadow",
-            RoundedBox::shadow(layout.strip, 14.0, 5.0, 0.10),
+            RoundedBox::shadow(layout.strip, 14.0, 5.0, 0.30),
             scale,
         ));
     }
@@ -1316,14 +1316,13 @@ fn key_elements(
             Kind::Char | Kind::Exit | Kind::Layout | Kind::Voice | Kind::Deck | Kind::Ime => false,
         };
         let (fill, edge, border) = if pressed {
-            // A light accent tint, not the solid accent: the shell's
-            // dark-ink label stays readable on it.
-            (premul(ACCENT, 0.42), premul(ACCENT, 0.95), 1.5)
+            // The solid accent carries the shell's light label fine.
+            (premul(ACCENT, 0.85), premul(ACCENT, 1.0), 1.0)
         } else if on {
-            (premul(ACCENT, 0.20), premul(ACCENT, 0.85), 1.5)
+            (premul(ACCENT, 0.32), premul(ACCENT, 0.95), 1.5)
         } else {
             match key.def.kind {
-                // The strip's controls are the light-blue "action" keys.
+                // The strip's controls are the accent-tinted "action" keys.
                 Kind::Layout | Kind::Deck | Kind::Ime => (ACT_FILL, ACT_EDGE, 1.0),
                 Kind::Voice => (VOICE_FILL, VOICE_EDGE, 1.0),
                 Kind::Char => (CAP_FILL, CAP_EDGE, 1.0),
@@ -1341,7 +1340,7 @@ fn key_elements(
         let (fill, edge) = if pad_touched {
             (PAD_TOUCH_FILL, premul(ACCENT, 0.55))
         } else {
-            (PAD_FILL, tint_const([1.0, 1.0, 1.0], 0.72))
+            (PAD_FILL, rgb_const(0.18, 0.185, 0.21))
         };
         out.push(laptop.gfx.rounded(
             renderer,
@@ -1360,7 +1359,7 @@ fn key_elements(
         out.push(laptop.gfx.rounded(
             renderer,
             "lt/pad/shadow",
-            RoundedBox::shadow(layout.touchpad, 20.0, 6.0, 0.10),
+            RoundedBox::shadow(layout.touchpad, 20.0, 6.0, 0.30),
             scale,
         ));
     }

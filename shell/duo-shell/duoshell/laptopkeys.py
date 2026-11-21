@@ -18,25 +18,26 @@ from . import laptopmodel  # noqa: E402
 
 NAMESPACE = "duo-laptop-keys"
 
-# Label colours on the light frosted-glass caps: a dark ink for the main
-# text, a muted slate for the corner ones, the strip's controls the accent
-# blue, the voice key green (the design's #17713a); in the list of layouts
-# — a dark panel — the configured ones stay white, the others dimmed.
-MAIN = (0.153, 0.196, 0.267)
-CORNER = (0.314, 0.376, 0.482)
-ACCENT = (0.243, 0.451, 0.878)
+# Label colours on the dark caps: the main text near-white, the corner
+# ones dimmed, the strip's controls a light accent blue, the voice key a
+# light green (Apple's dark keyboard keeps labels light on the grey
+# caps); in the list of layouts — a dark panel — the configured ones
+# stay white, the others dimmed.
+MAIN = (0.93, 0.94, 0.96)
+CORNER = (0.60, 0.63, 0.68)
+ACCENT = (0.80, 0.88, 1.0)
 COLOURS = {
     "layout": ACCENT,
     "menu-active": (1.0, 1.0, 1.0),
-    "menu": (0.93, 0.94, 0.96),
-    "menu-add": (0.60, 0.63, 0.68),
-    "voice": (0.094, 0.443, 0.227),
+    "menu": MAIN,
+    "menu-add": CORNER,
+    "voice": (0.55, 0.83, 0.60),
     "deck": ACCENT,
     "strip-left": ACCENT,
     "strip-im": MAIN,
     "voice-ready": CORNER,
-    "voice-live": (0.694, 0.059, 0.180),
-    "voice-error": (0.757, 0.373, 0.078),
+    "voice-live": (0.98, 0.30, 0.24),
+    "voice-error": (0.98, 0.64, 0.22),
 }
 
 
