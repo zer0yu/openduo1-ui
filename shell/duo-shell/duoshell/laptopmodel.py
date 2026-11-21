@@ -95,7 +95,7 @@ class Label:
         return "Label(%r %r/%r)" % (self.key_id, self.main, self.corner)
 
 
-def label_for(key, shift=False, caps=False, altgr=False, lang=""):
+def label_for(key, shift=False, caps=False, altgr=False):
     """A key's Label with the modifiers in force: letters (the accented ones
     too) in capitals with Shift or Caps Lock (not both), a digit's or a
     sign's shifted symbol big with Shift (the other small in the corner),
@@ -121,12 +121,6 @@ def label_for(key, shift=False, caps=False, altgr=False, lang=""):
         # The WowType key (Right Alt): the mic's dot over its own label.
         main, corner = label, "●"
         size = 0.30
-    elif kind == "layout":
-        # The input-language key: the IME's compact tag (中/EN) while
-        # WowType types, the layout in force (HU, US) for a keyboard
-        # engine; held, the list of layouts.
-        main = lang or label
-        size = 0.34
     else:
         main = label
         # Words (Esc, Shift, Enter) smaller than signs (arrows, the delete key).
@@ -160,17 +154,15 @@ def _overlaps(label, rect):
     return label.x < x + w and x < label.x + label.w and label.y < y + h and y < label.y + label.h
 
 
-def labels(state, lang=""):
+def labels(state):
     """[Label] for the keyboard panel's keys while laptop mode is on (not
-    those under the list of layouts while it is up). `lang` is the input
-    language's compact tag for the layout keycap (`中`/`EN`, else its own
-    layout name)."""
+    those under the list of layouts while it is up)."""
     lt = summary(state)
     if not lt or not isinstance(lt.get("layout"), dict):
         return []
     shift, caps, altgr = bool(lt.get("shift")), bool(lt.get("caps")), bool(lt.get("altgr"))
     keys = lt["layout"].get("keys") or []
-    out = [label_for(k, shift, caps, altgr, lang) for k in keys]
+    out = [label_for(k, shift, caps, altgr) for k in keys]
     # A key two rows tall (an ISO board's Enter) keeps a one-row key's text.
     heights = sorted(k.get("h", 0) for k in keys)
     row = heights[len(heights) // 2] if heights else 0
@@ -217,14 +209,13 @@ def menu_labels(state):
 
 
 def strip_labels(state, im="", voice=""):
-    """[Label] for the input-deck toolbar above the board: the layout the
-    board emits on the left (the XKB group, not the input method), the
-    input method in force on the `ime` cap duo-wc hit-tests (a tap cycles
-    English -> WowType 中 -> WowType EN; the `deck` cap, `Pad`/`Full`, is
-    a normal key label), and between the deck switch and the exit key the
-    voice input's dot: dim while WowType stands ready, red while it
-    records, amber when the voice path is broken (the `ime` cell names
-    why)."""
+    """[Label] for the input-deck toolbar above the board: the input method
+    in force on the `ime` cap duo-wc hit-tests (a tap switches WowType's
+    mode; the `menu` and `deck` caps — the layout in force with several
+    layouts, `Pad`/`Full` — carry their own labels), and between the deck
+    switch and the exit key the voice input's dot: dim while WowType stands
+    ready, red while it records, amber when the voice path is broken (the
+    `ime` cell names why)."""
     lt = summary(state)
     layout = lt.get("layout") if lt else None
     if not isinstance(layout, dict):
@@ -240,12 +231,6 @@ def strip_labels(state, im="", voice=""):
     exit_x = rects.get("exit", (sx + strip[2],))[0]
     deck_x = rects.get("deck", (exit_x - 76,))[0]
     out = []
-    group = (layout.get("group") or "").upper()
-    if group:
-        im_x = rects.get("ime", (sx + 120,))[0]
-        out.append(
-            Label("strip:layout", sx, sy, max(0, im_x - sx - 6), sh, group, "", "strip-left", 0.36)
-        )
     ime = rects.get("ime")
     if ime:
         # The IME text goes on the cap duo-wc hit-tests as the IME button.
@@ -253,9 +238,9 @@ def strip_labels(state, im="", voice=""):
             Label("strip:im", ime[0], ime[1], ime[2], ime[3], im or "IME", "", "strip-im", 0.36)
         )
     elif im:
-        room = deck_x - (sx + 120)
+        room = deck_x - sx
         if room > 40:
-            out.append(Label("strip:im", sx + 120, sy, room, sh, im, "", "strip-im", 0.36))
+            out.append(Label("strip:im", sx, sy, room, sh, im, "", "strip-im", 0.36))
     if voice in ("ready", "listening", "error"):
         out.append(
             Label(
@@ -276,7 +261,7 @@ def strip_labels(state, im="", voice=""):
     return out
 
 
-def signature(state, lang=""):
+def signature(state):
     """Equal when nothing the labels show changed."""
     lt = summary(state)
     if not lt:
@@ -286,6 +271,6 @@ def signature(state, lang=""):
         lt.get("keys"),
         layout.get("w"),
         layout.get("h"),
-        tuple(label.key() for label in labels(state, lang)),
+        tuple(label.key() for label in labels(state)),
         tuple(label.key() for label in menu_labels(state)),
     )

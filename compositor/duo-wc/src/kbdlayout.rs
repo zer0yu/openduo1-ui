@@ -13,11 +13,11 @@
 //! - **A new list** compiles the seat's keymap again (every client gets it;
 //!   the keymap sync, crate::keymapsync, sets this one back after an
 //!   on-screen key) and keeps the layout in force if it is still there.
-//! - **The layout in force** is the seat's group: laptop mode's layout key
-//!   switches it (tapped: the next one; held: a list, crate::laptopmode),
-//!   so does `set_keyboard active=next|<n>|<layout>`; a plugged keyboard
-//!   types in it too. A layout picked from laptop mode's list that is not
-//!   in the list yet is added (`set_keyboard add=de`) and the shell is told
+//! - **The layout in force** is the seat's group: with several layouts
+//!   the strip's layout cell opens the list (crate::laptopmode), so does
+//!   `set_keyboard active=next|<n>|<layout>`; a plugged keyboard types in
+//!   it too. A layout picked from laptop mode's list that is not in the
+//!   list yet is added (`set_keyboard add=de`) and the shell is told
 //!   (`{"event":"keyboard_layout_added","layout":"de","variant":""}`): it
 //!   adds it to the system's list.
 
@@ -31,10 +31,10 @@ use crate::state::DuoWc;
 /// xkb's groups: at most four layouts.
 pub const MAX_LAYOUTS: usize = 4;
 
-/// One layout: an xkb layout (`hu`) and its variant (empty: the default).
+/// One layout: an xkb layout (`de`) and its variant (empty: the default).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize)]
 pub struct Entry {
-    /// The xkb layout (`hu`, `us`, `de` ...).
+    /// The xkb layout (`us`, `de` ...).
     pub layout: String,
     /// Its variant (`nodeadkeys`; empty: the layout's default).
     pub variant: String,
@@ -46,7 +46,7 @@ impl Entry {
         Entry { layout: layout.to_owned(), variant: variant.to_owned() }
     }
 
-    /// What the layout key shows: `HU`, `US`.
+    /// What the layout cell shows: `DE`, `US`.
     pub fn short(&self) -> String {
         self.layout.to_uppercase()
     }
@@ -57,7 +57,7 @@ fn name_ok(name: &str) -> bool {
     name.chars().all(|c| c.is_ascii_alphanumeric() || "_-()".contains(c))
 }
 
-/// The list from xkb's comma-separated names (`hu,us` and `,nodeadkeys`):
+/// The list from xkb's comma-separated names (`de,us` and `,nodeadkeys`):
 /// every layout named, at most [`MAX_LAYOUTS`], each one once (a repeat
 /// is dropped), the variants aligned (fewer: the default).
 pub fn parse(layouts: &str, variants: &str) -> Result<Vec<Entry>, String> {
@@ -115,7 +115,7 @@ pub fn names(base: &Xkb, list: &[Entry]) -> Xkb {
     }
 }
 
-/// The state file's text: `layouts hu,us` and `variants ,` lines.
+/// The state file's text: `layouts de,us` and `variants ,` lines.
 pub fn state_text(list: &[Entry]) -> String {
     let n = names(&Xkb::default(), list);
     format!("layouts {}\nvariants {}\n", n.layout, n.variant)
@@ -295,18 +295,18 @@ mod tests {
 
     #[test]
     fn the_list_is_parsed_from_xkb_names() {
-        assert_eq!(parse("hu,us", "").unwrap(), vec![Entry::new("hu", ""), Entry::new("us", "")]);
+        assert_eq!(parse("de,us", "").unwrap(), vec![Entry::new("de", ""), Entry::new("us", "")]);
         assert_eq!(
             parse("de, us", "nodeadkeys").unwrap(),
             vec![Entry::new("de", "nodeadkeys"), Entry::new("us", "")]
         );
-        assert_eq!(parse("us,hu,us", ",,").unwrap().len(), 2, "a repeat is dropped");
+        assert_eq!(parse("us,de,us", ",,").unwrap().len(), 2, "a repeat is dropped");
         assert_eq!(parse("us,us", ",dvorak").unwrap().len(), 2, "another variant is another layout");
         assert!(parse("", "").is_err());
-        assert!(parse("hu,", "").is_err());
-        assert!(parse("hu", ",x").is_err());
-        assert!(parse("h u", "").is_err());
-        assert!(parse("us,hu,de,fr,it", "").is_err());
+        assert!(parse("de,", "").is_err());
+        assert!(parse("de", ",x").is_err());
+        assert!(parse("d e", "").is_err());
+        assert!(parse("us,de,fr,it,cz", "").is_err());
     }
 
     #[test]
@@ -319,25 +319,25 @@ mod tests {
         };
         assert_eq!(of_names(&conf("", ""), None), vec![Entry::new("us", "")]);
         assert_eq!(of_names(&conf("", ""), Some("de")), vec![Entry::new("de", "")]);
-        assert_eq!(of_names(&conf("hu,us", ""), Some("de")).len(), 2);
+        assert_eq!(of_names(&conf("de,us", ""), Some("fr")).len(), 2);
         assert_eq!(of_names(&conf("bad name", ""), None), vec![Entry::new("us", "")]);
-        let list = vec![Entry::new("hu", ""), Entry::new("de", "nodeadkeys")];
+        let list = vec![Entry::new("de", ""), Entry::new("us", "nodeadkeys")];
         let n = names(&conf("us", ""), &list);
         assert_eq!(
             (n.layout.as_str(), n.variant.as_str(), n.options.as_str()),
-            ("hu,de", ",nodeadkeys", "grp:alt_shift_toggle")
+            ("de,us", ",nodeadkeys", "grp:alt_shift_toggle")
         );
-        assert_eq!(names(&Xkb::default(), &[Entry::new("hu", ""), Entry::new("us", "")]).variant, "");
+        assert_eq!(names(&Xkb::default(), &[Entry::new("de", ""), Entry::new("us", "")]).variant, "");
     }
 
     #[test]
     fn the_state_file_keeps_the_list() {
-        let list = vec![Entry::new("hu", ""), Entry::new("de", "nodeadkeys")];
-        assert_eq!(state_text(&list), "layouts hu,de\nvariants ,nodeadkeys\n");
+        let list = vec![Entry::new("de", ""), Entry::new("us", "nodeadkeys")];
+        assert_eq!(state_text(&list), "layouts de,us\nvariants ,nodeadkeys\n");
         assert_eq!(from_state(&state_text(&list)), Some(list));
         assert_eq!(from_state("layouts us\n"), Some(vec![Entry::new("us", "")]));
         assert_eq!(from_state("junk\n"), None);
         assert_eq!(from_state("layouts a b\n"), None);
-        assert_eq!(Entry::new("hu", "").short(), "HU");
+        assert_eq!(Entry::new("de", "").short(), "DE");
     }
 }

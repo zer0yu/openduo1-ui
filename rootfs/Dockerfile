@@ -22,7 +22,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # protection-domain-mapper: the two would fight over the same QRTR service.
 # The desktop, duo-shell's side (shell/duo-shell/install.sh): PyGObject on
 # GTK4 + layer shell, the on-screen keyboards (phosh-osk-stub with its word
-# data, libpresage-data for English and hunspell-hu for Hungarian; squeekboard
+# data, libpresage-data for English and hunspell-hu for Hungarian, kept for
+# users who add that layout — it is no longer a default; squeekboard
 # as the fallback), the GTK portal for dark libadwaita apps,
 # pywayland for duo-lock; the accessibility bus (at-spi2-core: GTK 4.20 in
 # Flatpak runtimes crashed without one, 2026-11-10); the wallpaper: GdkPixbuf's introspection, its JPEG XL

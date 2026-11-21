@@ -54,7 +54,7 @@ static SEAT_XKB: std::sync::RwLock<Option<crate::config::Xkb>> = std::sync::RwLo
 /// distinct set: one per list of layouts the session has had).
 static NAMES: std::sync::Mutex<Vec<&'static crate::config::Xkb>> = std::sync::Mutex::new(Vec::new());
 
-/// Sets the seat's xkb names (`xkb_layout = hu`, ...): what
+/// Sets the seat's xkb names (`xkb_layout = de`, ...): what
 /// [`seat_xkb_config`] gives from then on (the caller sets the keyboard's
 /// keymap itself).
 pub fn set_seat_xkb(xkb: &crate::config::Xkb) {

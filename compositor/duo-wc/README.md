@@ -1677,7 +1677,10 @@ live one, `kbdlayout.rs` the seat's keyboard layouts.
   (`laptop::Auto`). It needs both panels (pose `dual`): any other pose ends
   it, and a `dual` pose in the posture may start it. The **Exit** affordance
   on the input deck's toolbar (right end of the strip, held 0.6 s) ends it
-  too. The strip has two more controls of its own: the **IME cell** (a tap
+  too. The strip has more controls of its own: the **layout cell** at its
+  left (only with more than one layout configured: it shows the layout in
+  force and, tapped, brings up the list of layouts — one layout needs no
+  selector, so the cell is not drawn then), the **IME cell** (a tap
   broadcasts `laptop_ime` — duo-shell cycles fcitx5/WowType, duo-wc knows
   nothing of input methods) and the **deck switch** (`Pad`/`Full`: a tap
   runs `set_laptop_deck`, the same path as `duoctl set_laptop deck`).
@@ -1772,8 +1775,8 @@ live one, `kbdlayout.rs` the seat's keyboard layouts.
   codes): Esc, F1-F12, Home, End, Del and the exit key; then the keyboard
   of the layout in force **as on a physical one**: the digit row with
   Backspace; Tab, the letters; Caps Lock, the letters; Shift, the letters,
-  Shift; Ctrl, Super, Alt, space, AltGr (or Alt), the **layout key**, Ctrl
-  and the arrows (up and down sharing one cell). An **ISO** board (102
+  Shift; Ctrl, Super, Alt, space, AltGr (or Alt), Ctrl and the arrows (up
+  and down sharing one cell). An **ISO** board (102
   keys: the key left of Z, a two-row Enter, the key left of it on the home
   row) when the layout has a key of its own left of Z (Hungarian: í,
   German: <), else **ANSI** (US: backslash above a wide Enter): Hungarian
@@ -1804,16 +1807,15 @@ live one, `kbdlayout.rs` the seat's keyboard layouts.
 - **The layout**: the keys type in the seat's own keymap, unchanged (no
   group of laptop mode's own: a key goes into the seat by its place and xkb
   types what the layout in force types there, dead keys included); a
-  Bluetooth keyboard types in the same layout. **The layout key** (bottom
-  row, right of AltGr) shows the layout in force (`HU`, `US`): **tapped**,
-  the next layout of the list (`kbdlayout`, the seat's group: the caps
-  change at once, the next key types in it); **held 0.45 s**
-  (`LAYOUT_HOLD_MS`), the **list of layouts** comes up over the keys
+  Bluetooth keyboard types in the same layout. With **more than one layout
+  configured** the strip's left cell shows the layout in force (`DE`,
+  `US`): **tapped**, the **list of layouts** comes up over the keys
   (`laptop::menu`): the configured ones first (the one in force in the
   accent colour), then common ones (`COMMON_LAYOUTS`: us, then de, gb, es,
-  fr, it, hu, pl, by their own names) while the list has room (four, xkb's groups); the finger
+  fr, it, pl, by their own names) while the list has room (four, xkb's groups); the finger
   slides onto one and lifts, or lifts and taps one; a touch beside it closes
-  it. A layout picked that is not configured is **added** to the seat's
+  it. With one layout there is nothing to pick: no cell, the room is the
+  IME cell's. A layout picked that is not configured is **added** to the seat's
   list (the keymap compiled again) and put in force, and the shell is told
   (`keyboard_layout_added`): it adds it to the system's list (below), so the
   on-screen keyboard and Duo Settings have it too. A plugged keyboard's own
@@ -1823,7 +1825,7 @@ live one, `kbdlayout.rs` the seat's keyboard layouts.
   keyboard and laptop mode's keys) are **the system's list**:
   `org.gnome.desktop.input-sources` `sources`, the on-screen keyboard's,
   which **Duo Settings > Keyboard** edits (in order, add, remove); the
-  shell sends it with `set_keyboard layouts=hu,us` at its start and at every
+  shell sends it with `set_keyboard layouts=us` at its start and at every
   change (an `xkb` source is that layout, `de+nodeadkeys` with its variant;
   phosh-osk-stub's word-suggestion source `('ibus','presage:en')` types on
   the US layout, so it is `us`; at most four). The first is in force at the
@@ -1833,8 +1835,8 @@ live one, `kbdlayout.rs` the seat's keyboard layouts.
   `xkb_options` always come from duo-wc.conf. A new list compiles the seat's
   keymap again (the layout in force kept if it is still in it); the keymap
   sync (`keymapsync.rs`, after an on-screen key) sets that keymap back. The
-  image's list is Hungarian, then English (US) with word suggestions: the
-  keyboards start Hungarian.
+  image's layout is US English (with Presage's word suggestions for the
+  on-screen keyboard): the keyboards start US.
 - **The touchpad** (`trackpad::Pad`, the external display's touchpad
   panel's gesture machine): one finger moves the pointer, accelerated by
   the finger's speed (`laptop::accel`: 0.75x slow to 2.6x fast, times 1.5),
@@ -1882,14 +1884,14 @@ duoctl set_laptop auto on            # on by itself in the laptop posture (kept)
 duoctl set_laptop keys DSI-1         # the keyboard panel when the posture does not say (kept)
 duoctl get_state | python3 -c 'import json,sys; print(json.load(sys.stdin)["ok"]["laptop"])'
 duoctl set_posture compose           # what duo-posed sends in the laptop posture
-duoctl set_keyboard active next      # the next layout (what the layout key does)
+duoctl set_keyboard active next      # the next layout (what a tap on the strip's cell opens for)
 duoctl set_keyboard add de           # German in force, added to the seat's list
-duoctl set_keyboard layouts hu,us    # the list (the shell sends the system's)
+duoctl set_keyboard layouts de,us    # the list (the shell sends the system's)
 ```
 
-Open, for the owner: the keyboard's layout (US QWERTY with the accented
-letters in their own row now; a Hungarian QWERTZ arrangement is one
-table), whether a key press vibrates (the shell's haptics; none now), the
+Open, for the owner: whether the keyboard wants layouts past US QWERTY
+(a German QWERTZ arrangement is a layout to add), whether a key press
+vibrates (the shell's haptics; none now), the
 desk panel's scale (2.5 like the phone; 2 would give the windows a third
 more room), new windows floating at 86 % (or maximized), and how the
 typing and the touchpad feel.

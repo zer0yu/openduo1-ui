@@ -18,7 +18,7 @@ word completion, long-press accents) since 2026-11-09, with **squeekboard**
 the session's (`compositor/duo-wc/dist/osk`); the
 shell talks to whichever owns `sm.puri.OSK0`. This directory carries their
 packages (`install.sh`) and defaults (`90_duo2-os.gschema.override`: the
-layouts Hungarian + English, completion on). While duo-wc's `input_method`
+layout US English, Presage's English completion on). While duo-wc's `input_method`
 reserves the seat's input-method object for a real IME (fcitx5;
 DUO_WC_FEATURES `fcitx-im`, 2026-11-21) the keyboard is squeekboard
 necessarily — phosh-osk-stub's letters go through that object — and no
@@ -327,25 +327,24 @@ deck), calling only on transitions so the bar's button still works.
   big with Shift and the other small in the corner, the AltGr symbol small
   at the bottom right in blue (big with AltGr in force), words (Esc, Shift,
   Enter) smaller than signs (arrows, the delete key; a two-row Enter keeps
-  a one-row key's size), the layout key (`HU`) a little blue — since
-  2026-11-21 the input-language key: a tap runs the same IME cycle as the
-  strip's cell (one Chinese/English switch, not two systems) and the cap
-  shows the language's compact tag while WowType types (`中`/`EN`,
-  `voicemodel.lang_tag`; a keyboard engine keeps the layout's own name);
-  held, it still brings the list of layouts — Cantarell
-  Bold, sized to the cap; while the list of layouts is up (`laptop.menu`,
-  the layout key held or the strip's left cell tapped) its entries' names
-  in their own language
+  a one-row key's size), the strip's cells a little blue — the left one is
+  the list of layouts' opener (`DE`, `US`: it exists only with more than
+  one layout configured; the list it opens is duo-wc's `laptop.menu`) —
+  Cantarell
+  Bold, sized to the cap; while the list of layouts is up its entries'
+  names in their own language
   (`keyboardmodel.NAMES`; one not configured with a "+") and no labels
   under it; redrawn only when what it shows changes
   (`laptopmodel.signature`: the layout, Shift, Caps Lock, AltGr, the
-  language tag, the list).
+  list).
   While `laptop.deck_suspended` (a keyboard one can type on is plugged)
   the labels and the strip leave with the deck: `laptopmodel.keys_panel`
   is None and the overlay surface hides.
 - **The deck's strip** (`laptopmodel.strip_labels`, `voicestatus.py`,
   `voicemodel.py`; 2026-11-19, buttons 2026-11-20): the row above the keys
-  — the XKB group in force on the left, the focused input method on the
+  — with several layouts the left cell carries the XKB group in force and
+  opens the list (one layout: no cell, the room is the IME cell's), the
+  focused input method on the
   **IME cap** (a real duo-wc hitbox; a tap makes duo-wc broadcast
   `laptop_ime` and the shell calls `SetCurrentIM`/`SetMode`, cycling
   English -> `WowType 拼音·中` -> `WowType 拼音·EN`; fcitx5's
@@ -379,7 +378,7 @@ deck), calling only on transitions so the bar's button still works.
 - **The keyboard layouts** (`keyboardmodel.py`, 2026-11-13): the system's
   list, `org.gnome.desktop.input-sources` `sources` (the on-screen
   keyboard's; Duo Settings > Keyboard edits it), goes to duo-wc
-  (`set_keyboard layouts=hu,us`) when the shell connects and at every
+  (`set_keyboard layouts=us`) when the shell connects and at every
   change, for a plugged keyboard and laptop mode's keyboard (an `xkb`
   source is its layout, `de+nodeadkeys` with the variant; phosh-osk-stub's
   `('ibus','presage:en')` types on the US layout, so it is `us`; at most

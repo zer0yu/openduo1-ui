@@ -3,10 +3,10 @@
 The list is the system's: `org.gnome.desktop.input-sources` `sources`, which
 the on-screen keyboard (phosh-osk-stub) reads and the shell sends to duo-wc
 for a keyboard you connect and for laptop mode's keyboard (duo-shell
-keyboardmodel). A source is `('xkb', 'hu')` (`'de+nodeadkeys'` with a
+keyboardmodel). A source is `('xkb', 'us')` (`'de+nodeadkeys'` with a
 variant) or `('ibus', 'presage:en')`: phosh-osk-stub's word suggestions for a
 language, typed on the US layout (so it counts as the US layout). The first
-is in force at the start; the keyboards' layout keys switch.
+is in force at the start; the deck's layout cell switches the rest.
 """
 
 SCHEMA = "org.gnome.desktop.input-sources"
@@ -19,7 +19,6 @@ MAX_LAYOUTS = 4
 NAMES = {
     "us": "English (US)",
     "gb": "English (UK)",
-    "hu": "Magyar",
     "de": "Deutsch",
     "at": "Deutsch (Österreich)",
     "ch": "Deutsch (Schweiz)",
@@ -56,9 +55,9 @@ NAMES = {
 
 # Offered first when adding one: US English, then common ones by their names
 # in their own language (the same order as duo-wc's COMMON_LAYOUTS).
-FIRST = ("us", "de", "gb", "es", "fr", "it", "hu", "pl")
+FIRST = ("us", "de", "gb", "es", "fr", "it", "pl")
 
-LANGUAGES = {"en": "English", "hu": "Magyar", "de": "Deutsch", "fr": "Français", "es": "Español"}
+LANGUAGES = {"en": "English", "de": "Deutsch", "fr": "Français", "es": "Español"}
 
 
 def layout_of(source):

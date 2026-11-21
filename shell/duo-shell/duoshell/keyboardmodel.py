@@ -4,7 +4,7 @@ The system's list of keyboard layouts is `org.gnome.desktop.input-sources`
 `sources`: the on-screen keyboard's (phosh-osk-stub) and what Duo Settings >
 Keyboard edits. The shell sends it to duo-wc (`set_keyboard layouts=...`)
 for the seat: a plugged keyboard (Bluetooth, USB) and laptop mode's keyboard
-panel type in the same layouts. A source is `('xkb', 'hu')` (an xkb layout,
+panel type in the same layouts. A source is `('xkb', 'us')` (an xkb layout,
 `'de+nodeadkeys'` with a variant) or `('ibus', 'presage:en')` (phosh-osk-stub's
 word completion for a language, on the US layout: duo-wc gets `us` for it).
 A layout picked on laptop mode's keyboard that is not in the list is added
@@ -22,7 +22,6 @@ MAX_LAYOUTS = 4
 NAMES = {
     "us": "English (US)",
     "gb": "English (UK)",
-    "hu": "Magyar",
     "de": "Deutsch",
     "at": "Deutsch (Österreich)",
     "ch": "Deutsch (Schweiz)",
@@ -120,6 +119,16 @@ def needs_push(sources, state):
     """Whether duo-wc's list differs from the system's (so it is sent)."""
     entries = layouts(sources)
     return bool(entries) and entries != wc_layouts(state)
+
+
+def migrated(sources):
+    """The system's list without Hungarian (an old default's layout): every
+    other source kept in order, `us` inserted first when no xkb layout is
+    left (a keyboard needs one). Equal to `sources` when none was there."""
+    out = [s for s in sources or [] if not (xkb_of_source(s) or (None,))[0] == "hu"]
+    if not layouts(out):
+        out.insert(0, source_of("us"))
+    return out
 
 
 def source_of(layout, variant=""):

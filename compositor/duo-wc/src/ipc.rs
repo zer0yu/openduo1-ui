@@ -39,7 +39,7 @@
 //! <- {"event":"ring_silence","key":"power"}   (the power key silenced a loud ring)
 //! -> {"id":24,"request":"set_idle_hold","holds":[{"app":"firefox","pid":1234}],"ttl_ms":30000}
 //! -> {"id":25,"request":"set_idle_inhibit","idle_inhibit":"off"}
-//! -> {"id":26,"request":"set_keyboard","layouts":"hu,us","variants":""}   (or active, add)
+//! -> {"id":26,"request":"set_keyboard","layouts":"de,us","variants":""}   (or active, add)
 //! -> {"id":27,"request":"set_pen","button":"off","dot":"on","input":"apps","apps":"rnote, krita"}
 //!                                                     (any of them; crate::tablet)
 //!
@@ -318,7 +318,7 @@ pub enum Request {
         mirror: Option<String>,
     },
     /// The keyboard layouts ([`crate::kbdlayout`]): the list (`layouts`
-    /// `hu,us`, `variants` aligned: the system's, from the shell), the one in
+    /// `de,us`, `variants` aligned: the system's, from the shell), the one in
     /// force (`active`: `next`, an index or a layout of the list), or one
     /// put in force and added to the list if it is not in it (`add`, with
     /// `variant`).

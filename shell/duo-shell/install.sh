@@ -69,7 +69,8 @@ if [ -n \"\$missing\" ]; then
     # No recommends: squeekboard would pull in feedbackd (sounds, haptics),
     # phosh-osk-stub the Noto fonts and the OSK data packager (contrib). Its
     # word data: libpresage-data (English predictions; libpresage1v5 needs
-    # it anyway) and hunspell-hu (the Hungarian suggestions).
+    # it anyway) and hunspell-hu (the Hungarian dictionary, kept for users
+    # who add that layout; Hungarian is no longer a default).
     sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends \$missing
 fi
 cd $stage

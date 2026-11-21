@@ -27,13 +27,11 @@ MAIN = (0.93, 0.94, 0.96)
 CORNER = (0.60, 0.63, 0.68)
 ACCENT = (0.80, 0.88, 1.0)
 COLOURS = {
-    "layout": ACCENT,
+    "menu": ACCENT,
     "menu-active": (1.0, 1.0, 1.0),
-    "menu": MAIN,
     "menu-add": CORNER,
     "voice": (0.55, 0.83, 0.60),
     "deck": ACCENT,
-    "strip-left": ACCENT,
     "strip-im": MAIN,
     "voice-ready": CORNER,
     "voice-live": (0.98, 0.30, 0.24),
@@ -77,13 +75,12 @@ class LaptopKeys(Gtk.Window):
             surface.set_input_region(cairo.Region())
 
     def show_labels(self, state, strip=("", "")):
-        lang = strip[2] if len(strip) > 2 else ""
-        sig = (laptopmodel.signature(state, lang), strip)
+        sig = (laptopmodel.signature(state), strip)
         if sig == self.shown and self.get_visible():
             return
         self.shown = sig
         self.labels = (
-            laptopmodel.labels(state, lang)
+            laptopmodel.labels(state)
             + laptopmodel.menu_labels(state)
             + laptopmodel.strip_labels(state, *strip[:2])
         )

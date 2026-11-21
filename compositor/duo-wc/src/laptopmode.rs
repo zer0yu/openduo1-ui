@@ -23,13 +23,14 @@
 //! - **The layout.** The keys are the seat's own layout in force (the
 //!   system's list, [`crate::kbdlayout`]): their caps are read from the
 //!   seat's keymap ([`crate::laptop::Board`]), a key goes into the seat by
-//!   its place, and xkb types what that layout types there. The layout key
-//!   is the input-language switch: tapped, the shell's IME cycle (the same
-//!   as the strip's cell — one Chinese/English switch, not two systems);
-//!   held, a list of layouts (the configured ones and common ones; one
-//!   picked that is not configured is added to the list), which the
-//!   strip's left cell also opens on a tap. The keymap is never changed
-//!   for laptop mode: a Bluetooth keyboard types in the same layout.
+//!   its place, and xkb types what that layout types there. With more
+//!   than one layout configured the strip's left cell shows the layout in
+//!   force and opens a list of layouts on a tap (the configured ones and
+//!   common ones; one picked that is not configured is added to the
+//!   list). The strip's input-method cell is the shell's Chinese/English
+//!   switch (a tap broadcasts `laptop_ime`: the shell talks to
+//!   Fcitx5/WowType). The keymap is never changed for laptop mode: a
+//!   Bluetooth keyboard types in the same layout.
 //! - **Off** (by hand, the exit key held, the posture left when it had
 //!   turned it on, any pose but `dual`): every key and modifier let go, the
 //!   windows back where they were (those still on the desk panel), the
@@ -45,7 +46,6 @@ use smithay::backend::renderer::utils::CommitCounter;
 use smithay::desktop::{layer_map_for_output, Window};
 use smithay::input::keyboard::Keycode;
 use smithay::output::Output;
-use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 use smithay::utils::{Logical, Physical, Point, Rectangle};
 use tracing::{debug, info, warn};
 
@@ -62,8 +62,7 @@ pub const POINTER_DEVICE: &str = "duo-wc-laptop";
 #[derive(Debug, Clone, Copy)]
 enum Touch {
     /// On a key (its index in the layout), since `time`, having sent
-    /// `emitted` to the seat (0: nothing — the Fn key, or a key of the
-    /// layout list's hold timer).
+    /// `emitted` to the seat (0: nothing — the Fn key or a strip control).
     Key { index: usize, time: u32, emitted: u32 },
     /// On the list of layouts (on an entry, or between them).
     Menu { item: Option<usize> },
@@ -652,9 +651,12 @@ impl DuoWc {
         let size = (g.size.w as f64, g.size.h as f64);
         let form = self.laptop_form();
         let deck = self.effective_deck();
-        if self.laptop.layout.as_ref().map(|l| (l.size, l.form, l.deck)) != Some((size, form, deck)) {
+        let n = self.kbd.list.len();
+        if self.laptop.layout.as_ref().map(|l| (l.size, l.form, l.deck, l.layouts))
+            != Some((size, form, deck, n))
+        {
             debug!(w = size.0, h = size.1, iso = form.iso, deck = deck.name(), "laptop keyboard laid out");
-            let layout = laptop::layout(size.0, size.1, form, deck);
+            let layout = laptop::layout(size.0, size.1, form, deck, n);
             if self.laptop.menu.is_some() {
                 let active = self.keyboard_active();
                 self.laptop.menu = Some(laptop::menu(&layout, &self.kbd.list, active));
@@ -699,8 +701,8 @@ impl DuoWc {
         }
     }
 
-    /// The layout in force may have changed (the layout key, a plugged
-    /// keyboard's layout switch): the keys show it.
+    /// The layout in force may have changed (the list of layouts, a
+    /// plugged keyboard's layout switch): the keys show it.
     pub fn laptop_group_changed(&mut self) {
         if !self.laptop_on() {
             return;
@@ -776,18 +778,7 @@ impl DuoWc {
                     self.laptop_pad_apply(out, time, 1.0);
                 }
                 *self.laptop.pressed.entry(index).or_default() += 1;
-                let is_layout = self
-                    .laptop
-                    .layout
-                    .as_ref()
-                    .and_then(|l| l.keys.get(index))
-                    .is_some_and(|k| k.def.kind == Kind::Layout);
-                let emitted = if is_layout {
-                    self.laptop_arm_hold(slot, index, time);
-                    0
-                } else {
-                    self.laptop_key(index, true, time, 0)
-                };
+                let emitted = self.laptop_key(index, true, time, 0);
                 self.laptop.touches.insert(slot, Touch::Key { index, time, emitted });
             }
             Touch::Pad => {
@@ -813,7 +804,7 @@ impl DuoWc {
         };
         if let Touch::Menu { item } = touch {
             // A finger on the list follows the entry under it (the one that
-            // held the layout key slides onto a layout).
+            // opened it slides onto a layout).
             let under = self
                 .laptop_local(at)
                 .and_then(|(x, y)| self.laptop.menu.as_ref().and_then(|m| m.item_at(x, y)));
@@ -867,11 +858,9 @@ impl DuoWc {
                         }
                         debug!("the exit key, not held long enough");
                     }
-                    // Tapped, the layout key is the one input-language
-                    // switch too (held, it became the list): the shell's
-                    // English -> WowType 中 -> WowType EN cycle, the same
-                    // as the strip's cell.
-                    Some(Kind::Layout) | Some(Kind::Ime) => {
+                    // The strip's input-method cell: the shell owns
+                    // Fcitx5/WowType and toggles WowType's mode.
+                    Some(Kind::Ime) => {
                         crate::ipc::broadcast(
                             self,
                             &serde_json::json!({ "event": "laptop_ime", "action": "cycle" }),
@@ -972,7 +961,7 @@ impl DuoWc {
             return 0;
         };
         match def.kind {
-            Kind::Exit | Kind::Layout | Kind::Menu | Kind::Deck | Kind::Ime => 0,
+            Kind::Exit | Kind::Menu | Kind::Deck | Kind::Ime => 0,
             Kind::Fn => {
                 // Down: held. Up: held while another finger is on it still.
                 self.laptop.fn_held = pressed || self.laptop.pressed.contains_key(&index);
@@ -1024,36 +1013,7 @@ impl DuoWc {
         crate::input::key_input(self, Keycode::new(code + 8), state, time);
     }
 
-    /// The layout key went down: held [`laptop::LAYOUT_HOLD_MS`], it brings
-    /// up the list of layouts (the finger then slides onto one, or lifts and
-    /// taps one).
-    fn laptop_arm_hold(&mut self, slot: u32, index: usize, down: u32) {
-        let timer = Timer::from_duration(std::time::Duration::from_millis(laptop::LAYOUT_HOLD_MS as u64));
-        let _ = self.loop_handle.insert_source(timer, move |_, _, state: &mut DuoWc| {
-            if let Some(Touch::Key { index: i, time, .. }) = state.laptop.touches.get(&slot).copied() {
-                if i == index && time == down && state.laptop_on() {
-                    state.laptop_open_menu(slot, index);
-                }
-            }
-            TimeoutAction::Drop
-        });
-    }
-
-    /// The list of layouts up, the finger `slot` (on the layout key `index`)
-    /// now on it.
-    fn laptop_open_menu(&mut self, slot: u32, index: usize) {
-        self.laptop_show_menu();
-        self.laptop.touches.insert(slot, Touch::Menu { item: None });
-        if let Some(n) = self.laptop.pressed.get_mut(&index) {
-            *n -= 1;
-            if *n == 0 {
-                self.laptop.pressed.remove(&index);
-            }
-        }
-    }
-
-    /// The list of layouts itself: from the layout key's hold or the
-    /// strip's left cell's tap.
+    /// The list of layouts itself, from the strip's left cell's tap.
     fn laptop_show_menu(&mut self) {
         let Some(layout) = self.laptop.layout.as_ref() else {
             return;
@@ -1099,7 +1059,10 @@ impl DuoWc {
                 if l.form == form {
                     laptop::LayoutSummary::of(l, group)
                 } else {
-                    laptop::LayoutSummary::of(&laptop::layout(l.size.0, l.size.1, form, l.deck), group)
+                    laptop::LayoutSummary::of(
+                        &laptop::layout(l.size.0, l.size.1, form, l.deck, self.kbd.list.len()),
+                        group,
+                    )
                 }
             })
         } else {
@@ -1331,9 +1294,7 @@ fn key_elements(
             Kind::Mod(kind) => latched.contains(&kind),
             Kind::Key => caps && key.def.code == laptop::code::CAPSLOCK,
             Kind::Fn => laptop.fn_held,
-            Kind::Char | Kind::Exit | Kind::Layout | Kind::Menu | Kind::Voice | Kind::Deck | Kind::Ime => {
-                false
-            }
+            Kind::Char | Kind::Exit | Kind::Menu | Kind::Voice | Kind::Deck | Kind::Ime => false,
         };
         let (fill, edge, border) = if pressed {
             // The solid accent carries the shell's light label fine.
@@ -1343,7 +1304,7 @@ fn key_elements(
         } else {
             match key.def.kind {
                 // The strip's controls are the accent-tinted "action" keys.
-                Kind::Layout | Kind::Menu | Kind::Deck | Kind::Ime => (ACT_FILL, ACT_EDGE, 1.0),
+                Kind::Menu | Kind::Deck | Kind::Ime => (ACT_FILL, ACT_EDGE, 1.0),
                 Kind::Voice => (VOICE_FILL, VOICE_EDGE, 1.0),
                 Kind::Char => (CAP_FILL, CAP_EDGE, 1.0),
                 _ => (MOD_FILL, MOD_EDGE, 1.0),

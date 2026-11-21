@@ -21,16 +21,17 @@
 //!   by their place (evdev codes): Esc, F1-F12, Home, End, Del and the key
 //!   that ends laptop mode (held) on top, then the keyboard of the layout in
 //!   force, as on a physical one: an ISO board (the key left of Z, a tall
-//!   Enter) when the layout has a key of its own there (Hungarian, German),
-//!   else ANSI (US). What a character key shows comes from the seat's own
-//!   keymap ([`group_keys`]: its symbol plain, with Shift and with AltGr),
-//!   so every layout gets its own arrangement; its keys go into the seat
-//!   unchanged (xkb does the rest, dead keys too). The layout key
-//!   ([`Kind::Layout`]) shows the layout in force; a list of layouts
-//!   ([`menu`]) comes up when it is held. Landscape: the keys along the
-//!   hinge, the touchpad below them; portrait: the keys at the bottom, the
-//!   touchpad above. A key is hit by its cell (the gaps between the keys
-//!   belong to the nearest key).
+//!   Enter) when the layout has a key of its own there (German), else ANSI
+//!   (US). What a character key shows comes from the seat's own keymap
+//!   ([`group_keys`]: its symbol plain, with Shift and with AltGr), so
+//!   every layout gets its own arrangement; its keys go into the seat
+//!   unchanged (xkb does the rest, dead keys too). With more than one
+//!   layout configured the strip's left cell ([`Kind::Menu`]) shows the
+//!   layout in force and opens a list of layouts ([`menu`]); with one it
+//!   is not drawn at all — one layout needs no selector. Landscape: the
+//!   keys along the hinge, the touchpad below them; portrait: the keys at
+//!   the bottom, the touchpad above. A key is hit by its cell (the gaps
+//!   between the keys belong to the nearest key).
 //! - **Modifiers** ([`Mods`]): held with another key as on a keyboard; a
 //!   modifier tapped on its own stays down for the next key (latched), a
 //!   second tap lets it go.
@@ -397,14 +398,9 @@ pub enum Kind {
     Mod(ModKind),
     /// Ends laptop mode when held [`EXIT_HOLD_MS`].
     Exit,
-    /// The input-language key: tapped, the shell's `English -> WowType 中
-    /// -> WowType EN` cycle (the same as the strip's [`Kind::Ime`] cell);
-    /// held [`LAYOUT_HOLD_MS`], a list of layouts ([`menu`]). Its label is
-    /// the layout in force, which the shell replaces with the input
-    /// language's compact tag (`中`/`EN`).
-    Layout,
-    /// The strip's layout cell at the left: tapped, the list of layouts
-    /// (the one the layout key's hold brings up).
+    /// The strip's layout cell at the left, only with more than one layout
+    /// configured: it shows the layout in force and, tapped, opens the
+    /// list of layouts ([`menu`]).
     Menu,
     /// The Fn layer key: held, the keys in [`fn_map`] type their alternate
     /// (Insert, Page Up, Page Down); not a seat key itself.
@@ -438,8 +434,8 @@ pub struct KeyDef {
     /// A stable name (xkb's key name for a character key: `ad01`; the
     /// shell's, the log's).
     pub id: &'static str,
-    /// Its evdev code (0: the exit key and the layout key, not keys of the
-    /// seat).
+    /// Its evdev code (0: the exit key and the strip's cells, not keys of
+    /// the seat).
     pub code: u32,
     /// What it shows (a character key's comes from the keymap).
     pub label: &'static str,
@@ -453,9 +449,6 @@ pub struct KeyDef {
 
 /// A row's width in key units.
 pub const ROW_UNITS: f64 = 15.0;
-
-/// How long the layout key is held for the list of layouts (ms).
-pub const LAYOUT_HOLD_MS: u32 = 450;
 
 fn ch(id: &'static str, code: u32) -> KeyDef {
     KeyDef { id, code, label: "", units: 1.0, kind: Kind::Char, part: Part::Whole }
@@ -643,7 +636,7 @@ pub fn rows(form: Form, deck: Deck) -> Vec<Vec<KeyDef>> {
         modkey("ctrl_l", LEFTCTRL, "Ctrl", 1.25, ModKind::Ctrl),
         modkey("super", LEFTMETA, "Super", 1.25, ModKind::Super),
         modkey("alt_l", LEFTALT, "Alt", 1.25, ModKind::Alt),
-        key("space", SPACE, "", if deck == Deck::Full { 3.75 } else { 4.75 }),
+        key("space", SPACE, "", if deck == Deck::Full { 4.75 } else { 5.75 }),
         KeyDef {
             id: "alt_r",
             code: RIGHTALT,
@@ -657,7 +650,6 @@ pub fn rows(form: Form, deck: Deck) -> Vec<Vec<KeyDef>> {
         space.push(KeyDef { id: "fn", code: 0, label: "Fn", units: 1.0, kind: Kind::Fn, part: Part::Whole });
     }
     space.extend([
-        KeyDef { id: "layout", code: 0, label: "", units: 1.0, kind: Kind::Layout, part: Part::Whole },
         modkey("ctrl_r", RIGHTCTRL, "Ctrl", 1.25, ModKind::Ctrl),
         key("left", LEFT, "←", 1.0),
         KeyDef { id: "up", code: UP, label: "↑", units: 1.0, kind: Kind::Key, part: Part::Top },
@@ -686,7 +678,7 @@ pub struct Cap {
 /// shows it.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct GroupKeys {
-    /// The layout (`hu`) and its variant.
+    /// The layout (`de`) and its variant.
     pub entry: crate::kbdlayout::Entry,
     /// Its board.
     pub form: Form,
@@ -777,8 +769,8 @@ pub fn group_keys(keymap: &xkb::Keymap, group: u32, entry: crate::kbdlayout::Ent
         caps.insert(code, Cap { base, shift, altgr: alt });
     }
     // ISO: this layout has the key left of Z (not borrowed from the first
-    // layout, as xkb does for a key a later layout leaves out: `hu,us`'s US
-    // would type í there) and it types something of its own.
+    // layout, as xkb does for a key a later layout leaves out: `de,us`'s US
+    // would type < there) and it types something of its own.
     let lsgt = plain.key_get_one_sym(kc(KEY_102ND));
     let iso = group < keymap.num_layouts_for_key(kc(KEY_102ND))
         && lsgt != xkb::Keysym::NoSymbol
@@ -853,6 +845,9 @@ pub struct Layout {
     pub touchpad: Rect,
     /// The candidate/accessory strip (empty in the compact deck).
     pub strip: Rect,
+    /// How many layouts the seat's list had when this layout was made:
+    /// the strip's menu cell exists only above one.
+    pub layouts: usize,
 }
 
 /// Room around the keys and the touchpad (logical px).
@@ -876,14 +871,16 @@ pub const ROW_H_MIN: f64 = 62.0;
 pub const ROW_H_MAX: f64 = 74.0;
 
 /// The keyboard panel laid out for a panel of `w` x `h` logical px as it
-/// reads, for the deck `deck`: the compact deck keeps the keys at the top
-/// (along the hinge in landscape, at the bottom in portrait) and the
-/// touchpad over the rest; the full deck drops the touchpad, anchors the
-/// keys to the panel's bottom edge in laptop proportions (a slimmer
-/// function row, a gap under it, the spec's letter-row heights) and puts
-/// the candidate/accessory strip right above the board — the room left
-/// stays above it, the keys are never stretched into tall rectangles.
-pub fn layout(w: f64, h: f64, form: Form, deck: Deck) -> Layout {
+/// reads, for the deck `deck` and `layouts` configured keyboard layouts:
+/// the compact deck keeps the keys at the top (along the hinge in
+/// landscape, at the bottom in portrait) and the touchpad over the rest;
+/// the full deck drops the touchpad, anchors the keys to the panel's
+/// bottom edge in laptop proportions (a slimmer function row, a gap under
+/// it, the spec's letter-row heights) and puts the candidate/accessory
+/// strip right above the board — the room left stays above it, the keys
+/// are never stretched into tall rectangles. The strip's left cell (the
+/// layout list's opener) exists only with `layouts` above one.
+pub fn layout(w: f64, h: f64, form: Form, deck: Deck, layouts: usize) -> Layout {
     let landscape = w >= h;
     let unit = (w - 2.0 * MARGIN) / ROW_UNITS;
     let rows_n = ROW_COUNT as f64;
@@ -944,21 +941,26 @@ pub fn layout(w: f64, h: f64, form: Form, deck: Deck) -> Layout {
         }
         y += rh + if r == 0 { row0_gap } else { 0.0 };
     }
-    // The strip's controls: the layout-list opener at the left, the input
-    // method in the middle (the shell gets the tap and switches Fcitx5),
-    // the deck switch before the voice dot's room, and Exit at the right
-    // end (Spec §45: not on a keycap).
+    // The strip's controls: the layout-list opener at the left (only with
+    // more than one layout configured — one layout has nothing to pick,
+    // and its room goes to the input-method cell), the input method in
+    // the middle (the shell gets the tap and talks to Fcitx5), the deck
+    // switch before the voice dot's room, and Exit at the right end
+    // (Spec §45: not on a keycap).
     let cell = Rect::new(strip.x + strip.w - EXIT_STRIP_W, strip.y, EXIT_STRIP_W, strip.h);
     let deck_cell =
         Rect::new(cell.x - VOICE_STRIP_W - STRIP_CONTROL_GAP - DECK_STRIP_W, strip.y, DECK_STRIP_W, strip.h);
-    let im_x = strip.x + STRIP_LEFT_W + STRIP_CONTROL_GAP;
+    let multi = layouts > 1;
+    let im_x = if multi { strip.x + STRIP_LEFT_W + STRIP_CONTROL_GAP } else { strip.x };
     let im_w = deck_cell.x - STRIP_CONTROL_GAP - im_x;
-    let menu_cell = Rect::new(strip.x, strip.y, STRIP_LEFT_W, strip.h);
-    keys.push(Key {
-        def: KeyDef { id: "menu", code: 0, label: "", units: 0.0, kind: Kind::Menu, part: Part::Whole },
-        cell: menu_cell,
-        cap: menu_cell.inset(1.0),
-    });
+    if multi {
+        let menu_cell = Rect::new(strip.x, strip.y, STRIP_LEFT_W, strip.h);
+        keys.push(Key {
+            def: KeyDef { id: "menu", code: 0, label: "", units: 0.0, kind: Kind::Menu, part: Part::Whole },
+            cell: menu_cell,
+            cap: menu_cell.inset(1.0),
+        });
+    }
     if im_w >= 48.0 {
         let cell = Rect::new(im_x, strip.y, im_w, strip.h);
         keys.push(Key {
@@ -987,7 +989,7 @@ pub fn layout(w: f64, h: f64, form: Form, deck: Deck) -> Layout {
         let bottom = strip.y - SPACING;
         Rect::new(MARGIN + 2.0, MARGIN + 2.0, w - 2.0 * MARGIN - 4.0, (bottom - MARGIN - 2.0).max(0.0))
     };
-    Layout { size: (w, h), form, deck, keys, board, row_h, touchpad, strip }
+    Layout { size: (w, h), form, deck, keys, board, row_h, touchpad, strip, layouts }
 }
 
 impl Layout {
@@ -1030,9 +1032,8 @@ fn dist2(r: Rect, x: f64, y: f64) -> f64 {
 
 /// The layouts the list offers besides the configured ones, in this
 /// order: US English first, then the rest by their names in their own
-/// language (Deutsch, English (UK), Español, Français, Italiano, Magyar,
-/// Polski).
-pub const COMMON_LAYOUTS: [&str; 8] = ["us", "de", "gb", "es", "fr", "it", "hu", "pl"];
+/// language (Deutsch, English (UK), Español, Français, Italiano, Polski).
+pub const COMMON_LAYOUTS: [&str; 7] = ["us", "de", "gb", "es", "fr", "it", "pl"];
 
 /// One entry of the list of layouts.
 #[derive(Debug, Clone, PartialEq)]
@@ -1049,8 +1050,8 @@ pub struct MenuItem {
     pub cap: Rect,
 }
 
-/// The list of layouts the layout key brings up when held: the configured
-/// ones (the one in force marked), then [`COMMON_LAYOUTS`] not among them
+/// The list of layouts the strip's menu cell opens: the configured ones
+/// (the one in force marked), then [`COMMON_LAYOUTS`] not among them
 /// (picked: added to the list) while there is room for one more.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Menu {
@@ -1082,7 +1083,7 @@ pub fn menu(layout: &Layout, configured: &[crate::kbdlayout::Entry], active: u32
     let item_w = (layout.board.w - 2.0 * MENU_PAD) / 4.0;
     let item_h = (h - 2.0 * MENU_PAD) / rows as f64;
     let w = cols as f64 * item_w + 2.0 * MENU_PAD;
-    // Above the bottom row (the layout key's), centred on the keys.
+    // Above the bottom row, centred on the keys.
     let bottom = layout.board.y + layout.board.h - layout.row_h;
     let rect = Rect::new(layout.board.x + (layout.board.w - w) / 2.0, (bottom - h).max(layout.board.y), w, h);
     let items = entries
@@ -1274,7 +1275,7 @@ pub struct KeySummary {
 /// One entry of the list of layouts as the shell draws its name.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct MenuItemSummary {
-    /// The layout (`hu`): the shell names it.
+    /// The layout (`de`): the shell names it.
     pub layout: String,
     /// Its variant.
     pub variant: String,
@@ -1335,7 +1336,7 @@ pub struct LayoutSummary {
     pub w: f64,
     /// Height.
     pub h: f64,
-    /// The layout in force (`hu`), whose symbols the keys show.
+    /// The layout in force (`de`), whose symbols the keys show.
     pub group: String,
     /// Its board is ISO.
     pub iso: bool,
@@ -1348,14 +1349,14 @@ pub struct LayoutSummary {
 }
 
 /// The label a key shows in layout `group` (a character key's symbols,
-/// the right Alt key's name, the layout key's layout).
+/// the right Alt key's name, the menu cell's layout in force).
 pub fn labels_of(def: &KeyDef, group: Option<&GroupKeys>) -> (String, String, String) {
     match def.kind {
         Kind::Char => {
             let cap = group.and_then(|g| g.caps.get(&def.code)).cloned().unwrap_or_default();
             (cap.base, cap.shift, cap.altgr)
         }
-        Kind::Layout => (group.map(|g| g.entry.short()).unwrap_or_default(), String::new(), String::new()),
+        Kind::Menu => (group.map(|g| g.entry.short()).unwrap_or_default(), String::new(), String::new()),
         Kind::Mod(ModKind::AltGr) if group.is_some_and(|g| g.altgr) => {
             ("AltGr".into(), String::new(), String::new())
         }
@@ -1378,7 +1379,6 @@ impl LayoutSummary {
                     let kind = match k.def.kind {
                         Kind::Mod(_) => "mod",
                         Kind::Exit => "exit",
-                        Kind::Layout => "layout",
                         Kind::Menu => "menu",
                         Kind::Fn => "fn",
                         Kind::Voice => "voice",
@@ -1496,9 +1496,7 @@ mod tests {
                 for k in row {
                     assert!(ids.insert(k.id), "{} twice", k.id);
                     match k.kind {
-                        Kind::Exit | Kind::Layout | Kind::Fn | Kind::Deck | Kind::Ime => {
-                            assert_eq!(k.code, 0)
-                        }
+                        Kind::Exit | Kind::Fn | Kind::Deck | Kind::Ime => assert_eq!(k.code, 0),
                         _ => assert!(k.code > 0, "{}", k.id),
                     }
                 }
@@ -1597,7 +1595,7 @@ mod tests {
     fn landscape_has_the_keys_along_the_hinge_and_the_touchpad_below() {
         for iso in [false, true] {
             // A panel turned to landscape at scale 2.5.
-            let l = layout(757.0, 538.0, Form { iso }, Deck::Touchpad);
+            let l = layout(757.0, 538.0, Form { iso }, Deck::Touchpad, 2);
             assert_eq!(
                 l.keys.len(),
                 rows(Form { iso }, Deck::Touchpad).iter().map(|r| r.len()).sum::<usize>() + 4 // the strip's menu, IME, deck and exit
@@ -1621,7 +1619,7 @@ mod tests {
     #[test]
     fn portrait_has_the_keys_at_the_bottom() {
         for iso in [false, true] {
-            let l = layout(538.0, 757.0, Form { iso }, Deck::Touchpad);
+            let l = layout(538.0, 757.0, Form { iso }, Deck::Touchpad, 1);
             assert!((l.board.y + l.board.h - (757.0 - MARGIN)).abs() < 1e-9);
             assert!(l.touchpad.y + l.touchpad.h <= l.board.y - SPACING + 1e-9);
             assert!(l.touchpad.h > 300.0);
@@ -1633,7 +1631,7 @@ mod tests {
 
     #[test]
     fn the_iso_board_has_the_key_left_of_z_and_a_tall_enter() {
-        let l = layout(757.0, 538.0, Form { iso: true }, Deck::Touchpad);
+        let l = layout(757.0, 538.0, Form { iso: true }, Deck::Touchpad, 1);
         let enter = &l.keys[l.index_of("enter").unwrap()];
         let bksl = &l.keys[l.index_of("bksl").unwrap()];
         let ad12 = &l.keys[l.index_of("ad12").unwrap()];
@@ -1654,7 +1652,7 @@ mod tests {
         let (ex, _) = enter.cell.center();
         assert_eq!(l.key_at(ex, enter.cell.y + enter.cell.h * 0.75).map(|i| l.keys[i].def.id), Some("enter"));
         // ANSI: backslash above a wide Enter, no key left of Z.
-        let l = layout(757.0, 538.0, Form { iso: false }, Deck::Touchpad);
+        let l = layout(757.0, 538.0, Form { iso: false }, Deck::Touchpad, 1);
         assert!(l.index_of("lsgt").is_none());
         let enter = &l.keys[l.index_of("enter").unwrap()];
         let bksl = &l.keys[l.index_of("bksl").unwrap()];
@@ -1664,11 +1662,11 @@ mod tests {
 
     #[test]
     fn a_finger_hits_the_key_whose_cell_it_is_in() {
-        let l = layout(757.0, 538.0, Form::default(), Deck::Touchpad);
+        let l = layout(757.0, 538.0, Form::default(), Deck::Touchpad, 2);
         let at = |id: &str| l.keys[l.index_of(id).unwrap()].cap.center();
         for id in [
-            "ad01", "space", "enter", "shift_l", "f5", "up", "down", "left", "exit", "layout", "alt_r",
-            "ime", "deck",
+            "ad01", "space", "enter", "shift_l", "f5", "up", "down", "left", "exit", "menu", "alt_r", "ime",
+            "deck",
         ] {
             let (x, y) = at(id);
             assert_eq!(l.key_at(x, y).map(|i| l.keys[i].def.id), Some(id));
@@ -1805,9 +1803,8 @@ mod tests {
         assert_eq!(cap(us, N2), ("2", "@", ""));
         assert_eq!(cap(us, SEMICOLON), (";", ":", ""));
         assert_eq!(cap(us, BACKSLASH), ("\\", "|", ""));
-        let s = LayoutSummary::of(&layout(757.0, 538.0, us.form, Deck::Touchpad), Some(us));
+        let s = LayoutSummary::of(&layout(757.0, 538.0, us.form, Deck::Touchpad, 1), Some(us));
         let by_id = |id: &str| s.keys.iter().find(|k| k.id == id).unwrap().clone();
-        assert_eq!(by_id("layout").label, "US");
         assert_eq!(by_id("alt_r").label, "Alt");
         assert_eq!(by_id("ad01").label, "q");
         assert_eq!(s.group, "us");
@@ -1838,9 +1835,9 @@ mod tests {
         assert_eq!(cap(hu, KEY_102ND), ("í", "Í", "<"));
         assert_eq!(cap(hu, V).2, "@");
         assert_eq!(cap(hu, SLASH), ("-", "_", "*"));
-        let s = LayoutSummary::of(&layout(757.0, 538.0, hu.form, Deck::Touchpad), Some(hu));
+        let s = LayoutSummary::of(&layout(757.0, 538.0, hu.form, Deck::Touchpad, 2), Some(hu));
         let by_id = |id: &str| s.keys.iter().find(|k| k.id == id).unwrap().clone();
-        assert_eq!(by_id("layout").label, "HU");
+        assert_eq!(by_id("menu").label, "HU");
         assert_eq!(by_id("alt_r").label, "Alt"); // the voice key's own label, on every layout
         assert_eq!(by_id("lsgt").label, "í");
         assert!(s.iso);
@@ -1867,30 +1864,30 @@ mod tests {
 
     #[test]
     fn two_layouts_are_two_groups() {
-        let b = board("hu,us");
+        let b = board("de,us");
         assert_eq!(b.groups.len(), 2);
-        assert_eq!(b.group(0).unwrap().entry.layout, "hu");
+        assert_eq!(b.group(0).unwrap().entry.layout, "de");
         assert!(b.group(0).unwrap().form.iso);
         let us = b.group(1).unwrap();
         assert_eq!(us.entry.layout, "us");
-        assert!(!us.form.iso, "the US group borrows hu's key left of Z: still ANSI");
+        assert!(!us.form.iso, "the US group borrows de's key left of Z: still ANSI");
         assert_eq!(cap(us, Y).0, "y");
         // The other way round too.
         // Past the end: the first.
-        assert_eq!(b.group(7).unwrap().entry.layout, "hu");
-        let b = board("us,hu");
+        assert_eq!(b.group(7).unwrap().entry.layout, "de");
+        let b = board("us,de");
         assert!(!b.group(0).unwrap().form.iso);
         assert!(b.group(1).unwrap().form.iso);
-        assert_eq!(cap(b.group(1).unwrap(), KEY_102ND).0, "í");
+        assert_eq!(cap(b.group(1).unwrap(), KEY_102ND).0, "<");
     }
 
     #[test]
     fn the_layout_list_offers_the_configured_ones_then_common_ones() {
-        let l = layout(757.0, 538.0, Form::default(), Deck::Touchpad);
-        let configured = vec![Entry::new("hu", ""), Entry::new("us", "")];
+        let l = layout(757.0, 538.0, Form::default(), Deck::Touchpad, 2);
+        let configured = vec![Entry::new("de", ""), Entry::new("us", "")];
         let m = menu(&l, &configured, 1);
         let names: Vec<&str> = m.items.iter().map(|i| i.entry.layout.as_str()).collect();
-        assert_eq!(names, ["hu", "us", "de", "gb", "es", "fr", "it", "pl"]);
+        assert_eq!(names, ["de", "us", "gb", "es", "fr", "it", "pl"]);
         assert!(m.items[1].active && m.items[1].configured && !m.items[0].active);
         assert!(!m.items[2].configured);
         // Over the keys, above the bottom row, on whole rows, every entry
@@ -1909,12 +1906,32 @@ mod tests {
         assert_eq!(m.item_at(x, y), Some(3));
         assert_eq!(m.item_at(m.rect.x + 1.0, m.rect.y + 1.0), None);
         // Full (four layouts): only those.
-        let four: Vec<Entry> = ["hu", "us", "de", "fr"].iter().map(|n| Entry::new(n, "")).collect();
+        let four: Vec<Entry> = ["us", "de", "fr", "pl"].iter().map(|n| Entry::new(n, "")).collect();
         assert_eq!(menu(&l, &four, 0).items.len(), 4);
         // Portrait fits too.
-        let p = layout(538.0, 757.0, Form::default(), Deck::Touchpad);
+        let p = layout(538.0, 757.0, Form::default(), Deck::Touchpad, 2);
         let m = menu(&p, &configured, 0);
         assert!(m.rect.y >= p.board.y - 1e-6 && m.rect.x >= 0.0 && m.rect.x + m.rect.w <= 538.0);
+    }
+
+    #[test]
+    fn the_menu_cell_exists_only_with_several_layouts() {
+        // One layout has nothing to pick: no opener, and the room goes to
+        // the input-method cell. Two or more: one selector (the strip's
+        // left cell, the layout in force on it).
+        for iso in [false, true] {
+            let one = layout(757.0, 538.0, Form { iso }, Deck::Touchpad, 1);
+            assert!(one.index_of("menu").is_none());
+            let several = layout(757.0, 538.0, Form { iso }, Deck::Touchpad, 2);
+            let menu = &several.keys[several.index_of("menu").unwrap()];
+            let ime = &several.keys[several.index_of("ime").unwrap()];
+            assert_eq!(menu.def.kind, Kind::Menu);
+            assert!(menu.cell.x + menu.cell.w <= ime.cell.x + 1e-6);
+            let one_ime = &one.keys[one.index_of("ime").unwrap()];
+            assert!(one_ime.cell.x < ime.cell.x, "the freed room is the IME cell's");
+            check_layout(&one, 757.0, 538.0);
+            check_layout(&several, 757.0, 538.0);
+        }
     }
 
     #[test]
@@ -1930,14 +1947,13 @@ mod tests {
     #[test]
     fn the_shell_gets_every_key() {
         let b = board("hu");
-        let s = LayoutSummary::of(&layout(757.0, 538.0, Form { iso: true }, Deck::Touchpad), b.group(0));
+        let s = LayoutSummary::of(&layout(757.0, 538.0, Form { iso: true }, Deck::Touchpad, 2), b.group(0));
         assert_eq!(
             s.keys.len(),
             rows(Form { iso: true }, Deck::Touchpad).iter().map(|r| r.len()).sum::<usize>() + 4 // the strip's menu, IME, deck and exit
         );
         assert_eq!(s.keys.iter().filter(|k| k.kind == "mod").count(), 6);
         assert_eq!(s.keys.iter().filter(|k| k.kind == "voice").count(), 1);
-        assert_eq!(s.keys.iter().filter(|k| k.kind == "layout").count(), 1);
         assert_eq!(s.keys.iter().filter(|k| k.kind == "menu").count(), 1);
         assert_eq!(s.keys.iter().filter(|k| k.kind == "ime").count(), 1);
         assert_eq!(s.keys.iter().filter(|k| k.kind == "deck").count(), 1);
@@ -1954,7 +1970,7 @@ mod tests {
     fn the_full_keyboard_sits_at_the_bottom_in_laptop_proportions() {
         for iso in [false, true] {
             // A Surface Duo 1 panel: 1350 x 1800 at scale 2.25.
-            let l = layout(800.0, 600.0, Form { iso }, Deck::Full);
+            let l = layout(800.0, 600.0, Form { iso }, Deck::Full, 1);
             // No touchpad at all: no surface, no touch region.
             assert_eq!(l.touchpad.w, 0.0);
             assert!(!l.on_touchpad(400.0, 550.0));
@@ -1984,7 +2000,7 @@ mod tests {
 
     #[test]
     fn the_full_keyboard_in_portrait() {
-        let l = layout(600.0, 800.0, Form::default(), Deck::Full);
+        let l = layout(600.0, 800.0, Form::default(), Deck::Full, 1);
         assert_eq!(l.touchpad.w, 0.0);
         // Bottom-anchored here too: the keys and their strip keep the same
         // size and stay by the hands.
@@ -1997,7 +2013,7 @@ mod tests {
     fn the_compact_deck_is_the_original_geometry() {
         // The touchpad deck keeps the original rows; its toolbar (the
         // strip, with the exit affordance) is above the board.
-        let l = layout(800.0, 600.0, Form::default(), Deck::Touchpad);
+        let l = layout(800.0, 600.0, Form::default(), Deck::Touchpad, 2);
         assert!(l.touchpad.h > 100.0);
         assert!((l.strip.y + l.strip.h - (l.board.y - STRIP_GAP)).abs() < 1e-9);
         let exit = &l.keys[l.index_of("exit").unwrap()];
@@ -2017,7 +2033,7 @@ mod tests {
 
     #[test]
     fn the_full_deck_has_every_desktop_key() {
-        let l = layout(800.0, 600.0, Form::default(), Deck::Full);
+        let l = layout(800.0, 600.0, Form::default(), Deck::Full, 1);
         for id in [
             "esc",
             "f1",
@@ -2042,7 +2058,6 @@ mod tests {
             "alt_l",
             "space",
             "alt_r",
-            "layout",
             "ctrl_r",
             "left",
             "up",

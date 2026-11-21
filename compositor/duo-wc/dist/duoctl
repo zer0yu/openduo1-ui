@@ -42,7 +42,7 @@
                                         and touchpad; auto: the laptop posture turns it on;
                                         keys: the keyboard panel when the posture does not say;
                                         deck: the full keyboard, or keys over the touchpad)
-    duoctl set_keyboard layouts hu,us [variants ,nodeadkeys]   (the keyboard layouts: the shell
+    duoctl set_keyboard layouts de,us [variants ,nodeadkeys]   (the keyboard layouts: the shell
                                        sends the system's list; a plugged keyboard, laptop mode)
     duoctl set_keyboard active next|<n>|<layout>   (the layout in force)
     duoctl set_keyboard add de [variant nodeadkeys]   (in force, added to the list if missing)
@@ -426,7 +426,7 @@ def main():
             rest = rest[2:]
     elif command == "set_keyboard":
         rest = list(args[1:])
-        usage = "usage: duoctl set_keyboard [layouts hu,us] [variants ,] [active next|<n>|<layout>] [add de] [variant v]"
+        usage = "usage: duoctl set_keyboard [layouts de,us] [variants ,] [active next|<n>|<layout>] [add fr] [variant v]"
         if not rest or len(rest) % 2:
             print(usage)
             return 2

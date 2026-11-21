@@ -2,8 +2,8 @@
 at the start), added and removed. The list is the system's
 (`org.gnome.desktop.input-sources`, keyboard.py): the on-screen keyboard reads
 it, and the shell sends it to duo-wc for a keyboard you connect and for
-laptop mode's keyboard (whose layout key switches between them, and adds one
-from its list)."""
+laptop mode's keyboard (whose layout cell switches between them, and adds
+one from its list)."""
 
 from gi.repository import Adw, Gio, GLib, Gtk
 
@@ -26,7 +26,7 @@ class KeyboardPage(Page):
             _("Layouts"),
             _(
                 "For the on-screen keyboard, a keyboard you connect and laptop mode's keyboard. The first "
-                "one is used at the start; the layout key on the keyboard switches to the next."
+                "one is used at the start; the deck's layout cell switches to the next."
             ),
         )
         self.rows = []

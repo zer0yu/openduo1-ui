@@ -43,7 +43,7 @@
 //! external_mode = auto      # auto | preferred | 1920x1080[@60]
 //! external_idle_timeout = 600  # the idle timeout while one is up (0 never; panels: idle_timeout)
 //! external_trackpad = off   # DSI-1 | DSI-2: that panel is the display's touchpad (crate::trackpad)
-//! xkb_layout = hu           # a plugged keyboard's layout (also xkb_variant, xkb_options, xkb_model)
+//! xkb_layout = de           # a plugged keyboard's layout (also xkb_variant, xkb_options, xkb_model)
 //! input_method = off        # fcitx5: only that program may be the input method (a real IME:
 //!                           # fcitx5/WowType; the OSK types through the virtual keyboard then)
 //! laptop_auto = off         # on: the laptop posture turns laptop mode on (crate::laptopmode)
@@ -206,14 +206,14 @@ pub struct Config {
     pub xwayland: crate::xwayland::XMode,
 }
 
-/// A plugged keyboard's layout: `xkb_layout = hu`, `xkb_variant`,
+/// A plugged keyboard's layout: `xkb_layout = de`, `xkb_variant`,
 /// `xkb_options = grp:alt_shift_toggle`, `xkb_model`; empty: xkbcommon's
 /// default (us, or XKB_DEFAULT_* from the environment).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Xkb {
     /// `xkb_model` (pc105, ...).
     pub model: String,
-    /// `xkb_layout` (hu, or hu,us for two).
+    /// `xkb_layout` (us, or us,de for two).
     pub layout: String,
     /// `xkb_variant`.
     pub variant: String,
@@ -663,16 +663,16 @@ mod tests {
     fn external_display_and_keyboard_layout_keys() {
         let c = Config::parse(
             "external_scale = 1.25\nexternal_mode = 1920x1080@60\nexternal_idle_timeout = 0\n\
-             xkb_layout = hu,us\nxkb_options = grp:alt_shift_toggle\n",
+             xkb_layout = de,us\nxkb_options = grp:alt_shift_toggle\n",
         )
         .unwrap();
         assert_eq!(c.external.scale, Some(1.25));
         assert_eq!(c.external.idle_timeout_s, Some(0));
-        assert_eq!(c.xkb.layout, "hu,us");
+        assert_eq!(c.xkb.layout, "de,us");
         assert_eq!(c.xkb.options, "grp:alt_shift_toggle");
         assert!(c.external.enabled);
         assert!(Config::parse("external_scale = big\n").is_err());
-        assert!(Config::parse("xkb_layout = hu us\n").is_err());
+        assert!(Config::parse("xkb_layout = de us\n").is_err());
         // The defaults: a display is used, its idle timeout is ten minutes.
         assert_eq!(Config::default().external, crate::extout::Config::default());
         assert_eq!(Config::default().xkb, Xkb::default());

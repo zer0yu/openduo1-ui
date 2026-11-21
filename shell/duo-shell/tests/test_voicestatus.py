@@ -41,15 +41,6 @@ class Names(unittest.TestCase):
         self.assertEqual(vs.next_im("rime"), ("wowtype", "zh"))
         self.assertEqual(vs.next_im("wowtype", ""), ("keyboard-us", ""))
 
-    def test_the_input_language_keys_compact_tag(self):
-        # WowType modes take over the cap; a keyboard engine leaves it to
-        # the layout's own name.
-        self.assertEqual(vs.lang_tag("wowtype", "zh"), "中")
-        self.assertEqual(vs.lang_tag("wowtype", "en"), "EN")
-        self.assertEqual(vs.lang_tag("wowtype"), "中")
-        self.assertEqual(vs.lang_tag("keyboard-us"), "")
-        self.assertEqual(vs.lang_tag(""), "")
-
     def test_a_capture_is_fcitx5s_when_named_so(self):
         self.assertFalse(vs.listening(OUTPUTS))
         fcitx = OUTPUTS + [

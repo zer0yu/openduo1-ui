@@ -175,7 +175,8 @@ class LaptopPage(Page):
         self.deck_group.set_visible(deck is not None)
         self.deck_buttons.get(deck, self.deck_buttons["full"]).set_active(True)
         self._quiet = False
-        # The layout combo follows duo-wc's list and its group in force.
+        # The layout combo follows duo-wc's list and its group in force; one
+        # layout has nothing to switch, so the combo is not shown then.
         kbd = st.get("keyboard") or {}
         entries = kbd.get("layouts") or []
         self.layout_names = [e.get("layout", "") for e in entries]
@@ -183,7 +184,7 @@ class LaptopPage(Page):
         self.layout._quiet = True
         self.layout.set_model(Gtk.StringList.new(labels or [""]))
         self.layout._quiet = False
-        self.layout.set_sensitive(bool(labels))
+        self.layout.set_visible(len(labels) > 1)
         select_quietly(self.layout, int(kbd.get("active") or 0))
         # The voice rows' live state: the same signals the deck's strip
         # reads (voicestatus.py — it says why these are the observable ones).

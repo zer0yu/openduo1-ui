@@ -366,7 +366,7 @@ mod tests {
     fn the_keyboard_layouts_are_their_own_change() {
         let mut new = base();
         new.keyboard.layouts =
-            vec![crate::kbdlayout::Entry::new("hu", ""), crate::kbdlayout::Entry::new("us", "")];
+            vec![crate::kbdlayout::Entry::new("de", ""), crate::kbdlayout::Entry::new("us", "")];
         assert_eq!(changes(&base(), &new), vec!["keyboard"]);
         let mut switched = new.clone();
         switched.keyboard.active = 1;
@@ -388,6 +388,7 @@ mod tests {
                 538.0,
                 crate::laptop::Form::default(),
                 crate::laptop::Deck::Touchpad,
+                1,
             ),
             None,
         ));

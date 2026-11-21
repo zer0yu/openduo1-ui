@@ -6,14 +6,14 @@
 [org.gnome.desktop.a11y.applications]
 screen-keyboard-enabled=true
 
-# The keyboard layouts, which both on-screen keyboards read: Hungarian first (QWERTZ; a long press on a, e, i, o, u gives
-# á é í ó ö ő ú ü ű; phosh-osk-stub suggests words from Hunspell's Hungarian
-# dictionary, which also puts the accents back: "kerdes" -> "kérdés"), then
-# English (the US layout with Presage's word predictions: an "ibus" entry
-# names a completion engine and a language for phosh-osk-stub; squeekboard
-# reads only the xkb ones). The keyboard's layout key switches.
+# The keyboard layouts, which both on-screen keyboards read: US English —
+# the only layout a fresh install types in (Duo Settings > Keyboard adds
+# more; with one, the deck shows no selector) — then Presage's English word
+# predictions for phosh-osk-stub (an "ibus" entry names a completion engine
+# and a language, typed on the US layout; squeekboard reads only the xkb
+# ones). Duo Settings > Keyboard switches the layouts.
 [org.gnome.desktop.input-sources]
-sources=[('xkb', 'hu'), ('ibus', 'presage:en')]
+sources=[('xkb', 'us'), ('ibus', 'presage:en')]
 
 # phosh-osk-stub's word completion is on from the start: 'manual' leaves the
 # switch to the user (the keyboard's menu), and the session starts it with

@@ -681,7 +681,7 @@ class Shell:
             reason = self._voice_reason()
             if reason:
                 im_text = "%s — %s" % (im_text or _("IME"), reason)
-        strip = (im_text, voice.state, voicemodel.lang_tag(voice.im, voice.mode))
+        strip = (im_text, voice.state)
         laptopkeys.sync(self, self.wc_state, self.laptop_keys_for, strip)
         self._voice_gate()
 
@@ -1091,8 +1091,17 @@ class Shell:
         return self.input_sources.get_value(keyboardmodel.KEY).unpack()
 
     def sync_keyboard_layouts(self):
-        """The system's layouts to duo-wc (a plugged keyboard, laptop mode)."""
+        """The system's layouts to duo-wc (a plugged keyboard, laptop mode).
+
+        Hungarian was an old default's layout: it goes first (what the user
+        added stays, US fills an emptied list), so the seat, laptop mode's
+        keyboard and a plugged one type US."""
         sources = self.keyboard_sources()
+        migrated = keyboardmodel.migrated(sources)
+        if migrated != sources and self.input_sources is not None:
+            self.input_sources.set_value(keyboardmodel.KEY, GLib.Variant("a(ss)", migrated))
+            log("keyboard layouts: Hungarian removed from the system's list")
+            sources = migrated
         if not keyboardmodel.needs_push(sources, self.wc_state):
             return
         args = keyboardmodel.request_args(sources)

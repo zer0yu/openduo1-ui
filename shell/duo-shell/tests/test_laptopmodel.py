@@ -6,7 +6,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from duoshell import laptopmodel as lm  # noqa: E402
 
-# A Hungarian board as duo-wc sends it (the symbols from the keymap).
+# An ISO board as duo-wc sends it (the symbols from the keymap).
 KEYS = [
     {
         "id": "esc",
@@ -86,17 +86,6 @@ KEYS = [
         "kind": "key",
     },
     {
-        "id": "layout",
-        "x": 480.0,
-        "y": 228.0,
-        "w": 44.0,
-        "h": 39.0,
-        "label": "HU",
-        "shift": "",
-        "altgr": "",
-        "kind": "layout",
-    },
-    {
         "id": "left",
         "x": 600.0,
         "y": 228.0,
@@ -121,8 +110,22 @@ KEYS = [
 ]
 
 # The strip's caps as duo-wc publishes them ([6, 118, 788, 36] panel):
-# the IME button after the layout cell's room, the deck switch before the
-# voice dot's room, Exit at the right end.
+# with several layouts the left cell (menu) carries the layout in force
+# and opens the list; the IME button takes the room after it, the deck
+# switch is before the voice dot's room, Exit at the right end. With one
+# layout there is no menu cell and the IME button starts at the edge.
+MENU_KEY = {
+    "id": "menu",
+    "x": 8.0,
+    "y": 119.0,
+    "w": 120.0,
+    "h": 34.0,
+    "label": "DE",
+    "shift": "",
+    "altgr": "",
+    "kind": "menu",
+}
+
 STRIP_KEYS = [
     {
         "id": "ime",
@@ -148,11 +151,17 @@ STRIP_KEYS = [
     },
 ]
 
+# One layout: no menu cell, the freed room is the IME button's.
+STRIP_KEYS_ONE = [
+    dict(STRIP_KEYS[0], x=8.0, w=508.0),
+    STRIP_KEYS[1],
+]
+
 MENU = {
     "rect": [100.0, 120.0, 500.0, 100.0],
     "items": [
         {
-            "layout": "hu",
+            "layout": "de",
             "variant": "",
             "configured": True,
             "active": True,
@@ -172,7 +181,7 @@ MENU = {
             "h": 40,
         },
         {
-            "layout": "de",
+            "layout": "fr",
             "variant": "nodeadkeys",
             "configured": False,
             "active": False,
@@ -185,7 +194,7 @@ MENU = {
 }
 
 
-def state(on=True, shift=False, caps=False, altgr=False, menu=None, strip=None):
+def state(on=True, shift=False, caps=False, altgr=False, menu=None, strip=None, strip_keys=None):
     lt = {
         "on": on,
         "desk": "DSI-1" if on else None,
@@ -198,9 +207,10 @@ def state(on=True, shift=False, caps=False, altgr=False, menu=None, strip=None):
         "layout": {
             "w": 757.0,
             "h": 538.0,
-            "group": "hu",
+            "group": "de",
             "iso": True,
-            "keys": KEYS + (STRIP_KEYS if strip else []),
+            "keys": KEYS
+            + ((strip_keys if strip_keys is not None else STRIP_KEYS) if strip else []),
             "strip": strip,
             "touchpad": [181.0, 307.0, 393.0, 221.0],
         }
@@ -278,9 +288,12 @@ class Labels(unittest.TestCase):
             by_id["enter"].h * by_id["enter"].size, by_id["shift_l"].h * by_id["shift_l"].size
         )
 
-    def test_the_layout_key_shows_the_layout(self):
-        key = self.by_id(state())["layout"]
-        self.assertEqual((key.main, key.kind), ("HU", "layout"))
+    def test_the_menu_cell_shows_the_layout_in_force(self):
+        # With several layouts the strip's left cell is a key like the
+        # others: its cap carries the group's name, the shell draws it.
+        st = state(strip=STRIP, strip_keys=[MENU_KEY] + STRIP_KEYS)
+        key = self.by_id(st)["menu"]
+        self.assertEqual((key.main, key.kind), ("DE", "menu"))
 
     def test_words_are_smaller_than_signs(self):
         labels = self.by_id(state())
@@ -306,9 +319,9 @@ class Menu(unittest.TestCase):
         self.assertEqual(
             names,
             [
-                ("Magyar", "menu-active"),
+                ("Deutsch", "menu-active"),
                 ("English (US)", "menu"),
-                ("+ Deutsch (nodeadkeys)", "menu-add"),
+                ("+ Français (nodeadkeys)", "menu-add"),
             ],
         )
         self.assertEqual(lm.menu_labels(state()), [])
@@ -316,10 +329,10 @@ class Menu(unittest.TestCase):
 
     def test_the_keys_under_the_list_have_no_label(self):
         ids = {l.key_id for l in lm.labels(state(menu=MENU))}
-        # ab04 (y 184) is under the list (120..220); esc and the layout key not.
+        # ab04 (y 184) is under the list (120..220); esc and the arrows not.
         self.assertNotIn("ab04", ids)
         self.assertIn("esc", ids)
-        self.assertIn("layout", ids)
+        self.assertIn("left", ids)
 
 
 STRIP = [6.0, 118.0, 788.0, 36.0]
@@ -330,15 +343,18 @@ class Strip(unittest.TestCase):
         self.assertEqual(lm.strip_labels(state(), "IM", "ready"), [])
         self.assertEqual(lm.strip_labels(state(on=False, strip=STRIP), "IM", "ready"), [])
 
-    def test_the_layout_group_on_the_left(self):
+    def test_no_layout_cell_only_the_im_cell(self):
+        # One layout has no selector: the strip's text cells are the input
+        # method's and the voice dot's; the layout group is not repeated.
         by_id = {l.key_id: l for l in lm.strip_labels(state(strip=STRIP))}
-        label = by_id["strip:layout"]
-        self.assertEqual(label.main, "HU")
-        self.assertEqual(label.kind, "strip-left")
-        self.assertEqual((label.x, label.y), (6.0, 118.0))
-        self.assertLess(label.x + label.w, by_id["strip:im"].x)
+        self.assertNotIn("strip:layout", by_id)
         # An engine name that has not come in yet still leaves a target.
         self.assertEqual(by_id["strip:im"].main, "IME")
+
+    def test_one_layouts_im_cell_starts_at_the_edge(self):
+        st = state(strip=STRIP, strip_keys=STRIP_KEYS_ONE)
+        by_id = {l.key_id: l for l in lm.strip_labels(st, "WowType 拼音·EN")}
+        self.assertEqual(by_id["strip:im"].x, 8.0)
 
     def test_the_input_method_on_its_button(self):
         labels = lm.strip_labels(state(strip=STRIP), "WowType 拼音·中", "ready")
