@@ -1723,10 +1723,15 @@ live one, `kbdlayout.rs` the seat's keyboard layouts.
   shifted label; duo-wc has no fonts). Locked, the lock screen shows there
   as on any panel. Every touch there is duo-wc's (never an app's, no edge
   swipe; the pen is a finger there, never a tablet client's): on a key it is a key, on the touchpad the pointer, beside them
-  (the palm rest) nothing. Drawn: a blue-black background, the caps as
-  rounded dark-glass boxes (`fx.rs`), the layout key's cap tinted blue, a
-  pressed key in the accent colour, a latched modifier and Caps Lock
-  ringed, the touchpad a rounded field (lighter while touched).
+  (the palm rest) nothing. Drawn in the light frosted-glass style
+  (2026-11-21): a calm blue-gray background, the caps as rounded
+  near-white glass boxes (`fx.rs`), the modifiers a shade grayer, the
+  strip's controls light blue, the voice key light green, a pressed key
+  in a light accent tint (the shell's dark-ink labels stay readable on
+  it), a latched modifier and Caps Lock ringed in the accent, the
+  touchpad a rounded glass field (brighter and accent-edged while
+  touched); the strip and the touchpad sit on a soft shadow, the list of
+  layouts stays a dark panel.
 - **The keys** (`laptop::rows`, six rows of 15 units, by their place: evdev
   codes): Esc, F1-F12, Home, End, Del and the exit key; then the keyboard
   of the layout in force **as on a physical one**: the digit row with

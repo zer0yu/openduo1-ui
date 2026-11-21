@@ -40,6 +40,10 @@ Development state: `0.1.0-dev`. The first public release will be 0.1.0.
   (the preference is kept). The state publishes `ext_pointer` and
   `deck_suspended`; Duo Settings > Laptop mode names the two decks
   Keyboard only / Keyboard + touchpad and says why the deck is off.
+- Laptop Mode's deck wears a light frosted-glass look: calm blue-gray
+  background, near-white caps with dark-ink labels, gray modifiers,
+  light-blue strip controls, a green voice key, accent-tinted pressed and
+  latched states, soft shadows under the strip and the touchpad.
 
 ### Shell & Settings
 - Touch-first home screen, app drawer, on-screen keyboard with word completion
