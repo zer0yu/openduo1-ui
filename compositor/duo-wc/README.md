@@ -1160,8 +1160,16 @@ notifications, dock, lock screen client, the overview's card labels) is
   `layer_destroyed`) only forget the window or layer and leave the rest
   (re-placing, the keyboard focus, the redraw) to an idle callback, and a
   keyboard focus change that would leave or enter a client being torn down
-  waits for one too. A panic is logged with its backtrace (`main.rs`; the
-  unit sets `RUST_BACKTRACE=1`).
+  waits for one too. The same waiting means the focused client's
+  `text_input.leave` never ran — and the real `leave` only clears Smithay's
+  `active_text_input_id` while an input-method instance exists, so a client
+  killed while typing, with the IME absent or mid-restart, pinned the id
+  for ever and every later `enable` was silently discarded (the window's
+  input context stayed `focus:0`). The idle callback therefore calls
+  `text_input.leave()` itself when the text input's focus is still the dead
+  client's surface: its text inputs are gone too, so nothing is sent — only
+  the stale id is dropped. A panic is logged with its backtrace (`main.rs`;
+  the unit sets `RUST_BACKTRACE=1`).
 
 ## Build (cross, on an x86_64 host)
 

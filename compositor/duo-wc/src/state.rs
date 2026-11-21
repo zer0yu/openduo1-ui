@@ -53,7 +53,7 @@ use smithay::wayland::shell::xdg::{
     PopupSurface, PositionerState, ToplevelSurface, XdgShellHandler, XdgShellState,
 };
 use smithay::wayland::shm::{ShmHandler, ShmState};
-use smithay::wayland::text_input::TextInputManagerState;
+use smithay::wayland::text_input::{TextInputManagerState, TextInputSeat};
 use smithay::wayland::virtual_keyboard::VirtualKeyboardManagerState;
 use smithay::wayland::xdg_activation::{
     XdgActivationHandler, XdgActivationState, XdgActivationToken, XdgActivationTokenData,
@@ -3045,10 +3045,22 @@ impl DuoWc {
         // The case that used to abort: the keyboard is still on a surface of
         // the client this object went with.
         let focus = self.seat.get_keyboard().and_then(|k| k.current_focus());
-        if focus.as_ref().is_some_and(crate::teardown::client_dying) {
+        let focus_dying = focus.as_ref().is_some_and(crate::teardown::client_dying);
+        if focus_dying {
             debug!(what, "gone with its client, which has the keyboard: the focus moves after the teardown");
         }
         self.loop_handle.insert_idle(move |state| {
+            // The dead client's `leave` never ran (a send inside the
+            // teardown aborts, so the focus change waited). When it
+            // happens only while an input-method instance exists, it would
+            // have cleared the seat's active text input; a dead focused
+            // one otherwise keeps it for ever and every later `enable` is
+            // silently discarded. If the text input's focus is still the
+            // dead client's surface, its text inputs are gone too — the
+            // leave reaches nothing, it just drops the stale id.
+            if focus_dying && state.seat.text_input().focus().is_some_and(|s| s.client().is_none()) {
+                state.seat.text_input().leave();
+            }
             if place {
                 state.place_all();
             }

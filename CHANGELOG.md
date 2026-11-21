@@ -48,6 +48,12 @@ Development state: `0.1.0-dev`. The first public release will be 0.1.0.
   `CurrentInputMethod` is per input context and comes back empty without
   one, so a tap used to silently do nothing; the shell now tracks the IM
   it last asked for and cycles and labels from that.
+- A window killed while its text field had the focus no longer wedges the
+  seat's text input: the deferred leave skipped clearing it whenever no
+  input-method instance existed (IME down or mid-restart), so every later
+  `enable` was silently discarded and new windows never got an input
+  context; the compositor now drops the stale focus in the teardown idle
+  callback.
 
 ### Shell & Settings
 - Touch-first home screen, app drawer, on-screen keyboard with word completion
