@@ -1656,6 +1656,22 @@ live one, `kbdlayout.rs` the seat's keyboard layouts.
   profile switch, laptop exit or relayout, `laptop_release_keys()` emits
   releases for the held keys, force-releases latched modifiers and clears
   the touch/Fn state, so a cancelled touch cannot leave a stuck key.
+- **The deck follows what is plugged** (`laptop_input_devices_changed`,
+  from libinput's device added/removed): a keyboard one can type on
+  (`devicestate::ext_keyboard`, the same `is_typing_keyboard` test the
+  on-screen keyboard uses, minus the virtual panel itself) **suspends the
+  deck** — `laptop.deck_suspended`, no layout, no caps, no strip; the
+  keyboard panel is a normal workspace again (windows may open on it, its
+  touches go to its surfaces, the overview and the dock rules apply, the
+  shell's `duo-laptop-keys` labels leave). The desk panel, the posture
+  rules, the deck preference and the saved window places are untouched;
+  when the keyboard goes, the deck comes back and the windows meanwhile
+  placed on the panel move to the desk as at enter. A mouse or a
+  trackpad (`ext_pointer`: the seat's pointer devices other than the
+  virtual touchpad's) presents a `touchpad` preference **as `full`**
+  (`laptop::effective_deck`): the virtual touchpad leaves the layout, the
+  preference stays. Both transitions release the held and latched keys
+  first, so nothing stays down against a layout that is gone.
 - **Which panel is the keyboard** (`laptop::panels`): the lower one when
   both panels are turned alike to landscape (duo-posed turns them together;
   90 lays DSI-1 out on top of DSI-2, 270 DSI-2 on top: the lower panel is

@@ -10,7 +10,7 @@ from . import keyboard, system, voice
 from .main import Page, _, combo_row, run_async, select_quietly, set_quietly, switch_row
 
 PANELS = (("DSI-1", _("Left")), ("DSI-2", _("Right")))
-DECKS = (("full", _("Full keyboard")), ("touchpad", _("With touchpad")))
+DECKS = (("full", _("Keyboard only")), ("touchpad", _("Keyboard + touchpad")))
 
 
 class LaptopPage(Page):
@@ -77,7 +77,11 @@ class LaptopPage(Page):
         # it only; an older one keeps its keys-over-touchpad always).
         self.deck_group = self.group(
             _("Input deck"),
-            _("The keyboard screen either is all keyboard, or keeps the touchpad under the keys."),
+            _(
+                "The keyboard screen either is all keyboard, or keeps the touchpad under the "
+                "keys. A keyboard you connect turns the deck off (the screen is a normal "
+                "workspace); a mouse or a touchpad you connect keeps the virtual one folded."
+            ),
         )
         row = Adw.PreferencesRow()
         row.set_activatable(False)
@@ -208,11 +212,14 @@ class LaptopPage(Page):
         self.mic._quiet = False
         select_quietly(self.mic, selected)
         if lt.get("on"):
-            self.now.set_subtitle(
-                _("Desktop on the left screen, keyboard on the right")
-                if lt.get("desk") == "DSI-1"
-                else _("Desktop on the right screen, keyboard on the left")
-            )
+            if lt.get("deck_suspended"):
+                self.now.set_subtitle(_("A keyboard is connected: the deck is off"))
+            else:
+                self.now.set_subtitle(
+                    _("Desktop on the left screen, keyboard on the right")
+                    if lt.get("desk") == "DSI-1"
+                    else _("Desktop on the right screen, keyboard on the left")
+                )
         elif not lt:
             self.now.set_subtitle(_("This display server has no laptop mode"))
         else:

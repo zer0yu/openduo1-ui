@@ -333,6 +333,8 @@ mod tests {
                 fn_held: false,
                 latched: Vec::new(),
                 menu: None,
+                ext_pointer: false,
+                deck_suspended: false,
             },
             keyboard: crate::kbdlayout::Summary::default(),
             displays: crate::mirror::Summary::default(),

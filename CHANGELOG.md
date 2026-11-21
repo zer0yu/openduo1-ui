@@ -33,6 +33,13 @@ Development state: `0.1.0-dev`. The first public release will be 0.1.0.
   the Full Keyboard and Keyboard + Touchpad decks live, and an input-method
   cell that cycles the shell's `English keyboard → WowType 拼音·中 →
   WowType 拼音·EN` cycle over Fcitx5/WowType D-Bus (`laptop_ime` IPC event).
+- Laptop Mode follows the devices plugged in: a keyboard one can type on
+  suspends the virtual deck and its panel becomes a normal workspace again
+  (the deck returns when it goes); a mouse or a trackpad presents a
+  Keyboard + Touchpad preference as Keyboard only while it is connected
+  (the preference is kept). The state publishes `ext_pointer` and
+  `deck_suspended`; Duo Settings > Laptop mode names the two decks
+  Keyboard only / Keyboard + touchpad and says why the deck is off.
 
 ### Shell & Settings
 - Touch-first home screen, app drawer, on-screen keyboard with word completion

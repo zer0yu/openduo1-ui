@@ -162,9 +162,11 @@ def is_desk(state, output):
 
 
 def is_laptop_keys(state, output):
-    """Laptop mode's keyboard panel: duo-wc shows its keys there, no dock."""
+    """Laptop mode's keyboard panel: duo-wc shows its keys there, no dock.
+    While a hardware keyboard is plugged the deck is suspended and the
+    panel is a normal workspace — a dock may stand on it then."""
     lt = _laptop(state)
-    return lt is not None and lt.get("keys") == output
+    return lt is not None and lt.get("keys") == output and not lt.get("deck_suspended")
 
 
 def windows_on(windows, output, state=None):

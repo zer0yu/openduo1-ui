@@ -98,6 +98,19 @@ impl Deck {
     }
 }
 
+/// The deck the keyboard panel presents: while a hardware pointer (a
+/// mouse, a trackpad) is plugged the virtual touchpad is redundant, so a
+/// `touchpad` preference presents as `full` — the touchpad leaves the
+/// layout, the drawing and the hit-testing and the keys take its room. A
+/// presentation override only: the preference stays, and is what the
+/// state file keeps and the deck switch toggles.
+pub fn effective_deck(pref: Deck, ext_pointer: bool) -> Deck {
+    match pref {
+        Deck::Touchpad if ext_pointer => Deck::Full,
+        deck => deck,
+    }
+}
+
 /// What duo-wc.conf says about laptop mode.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Config {
@@ -1431,6 +1444,12 @@ pub struct Summary {
     pub latched: Vec<ModKind>,
     /// The list of layouts, while it is up.
     pub menu: Option<MenuSummary>,
+    /// A hardware pointer (a mouse, a trackpad) is plugged: a `touchpad`
+    /// preference presents as `full` while it is ([`effective_deck`]).
+    pub ext_pointer: bool,
+    /// A keyboard one can type on is plugged: the virtual deck is
+    /// suspended and the panel is a normal workspace again.
+    pub deck_suspended: bool,
 }
 
 #[cfg(test)]
@@ -2042,5 +2061,16 @@ mod tests {
         assert_eq!(Deck::parse("half"), None);
         assert_eq!(serde_json::to_value(Deck::Touchpad).unwrap(), "touchpad");
         assert_eq!(Deck::Full.name(), "full");
+    }
+
+    #[test]
+    fn a_plugged_pointer_presents_the_touchpad_deck_as_full() {
+        // The preference rules: a hardware pointer hides only the
+        // touchpad deck; `full` has none to hide; unplugged, the
+        // preference presents itself.
+        assert_eq!(effective_deck(Deck::Touchpad, true), Deck::Full);
+        assert_eq!(effective_deck(Deck::Touchpad, false), Deck::Touchpad);
+        assert_eq!(effective_deck(Deck::Full, true), Deck::Full);
+        assert_eq!(effective_deck(Deck::Full, false), Deck::Full);
     }
 }

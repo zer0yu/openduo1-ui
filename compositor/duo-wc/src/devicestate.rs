@@ -111,6 +111,13 @@ impl DeviceState {
         !self.keyboards.is_empty() || self.laptop
     }
 
+    /// Whether a *plugged* keyboard one can type on is attached (the
+    /// laptop mode's own keyboard panel does not count): laptop mode
+    /// suspends its virtual deck while one is (crate::laptopmode).
+    pub fn ext_keyboard(&self) -> bool {
+        !self.keyboards.is_empty()
+    }
+
     /// Laptop mode's keyboard panel came or went: it counts as a hardware
     /// keyboard (the on-screen keyboard does not unfold by itself).
     pub fn set_laptop_keyboard(&mut self, on: bool) {
@@ -283,6 +290,20 @@ mod tests {
         assert_eq!(capabilities(true, 2), CAPABILITY_KEYBOARD);
         assert_eq!(capabilities(true, 1), 0);
         assert_eq!(capabilities(false, 2), 0);
+    }
+
+    #[test]
+    fn the_laptop_panel_is_not_an_external_keyboard() {
+        // The virtual deck counts for the OSK's hardware-keyboard bit but
+        // must not suspend itself.
+        let mut ds = DeviceState::default();
+        ds.set_laptop_keyboard(true);
+        assert!(ds.hw_keyboard());
+        assert!(!ds.ext_keyboard());
+        ds.device_added("event17", "BT keyboard", true);
+        assert!(ds.ext_keyboard());
+        ds.device_removed("event17");
+        assert!(!ds.ext_keyboard());
     }
 
     #[test]

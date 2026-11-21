@@ -219,6 +219,13 @@ class Panels(unittest.TestCase):
         self.assertIsNone(lm.keys_panel(None))
         self.assertEqual(lm.labels(state(on=False)), [])
 
+    def test_a_suspended_deck_has_no_keys_panel(self):
+        # A hardware keyboard is plugged: the panel is a workspace again.
+        st = state()
+        st["laptop"]["deck_suspended"] = True
+        self.assertIsNone(lm.keys_panel(st))
+        self.assertEqual(lm.desk_panel(st), "DSI-1")
+
 
 class Tile(unittest.TestCase):
     def test_the_quick_menu_tile(self):

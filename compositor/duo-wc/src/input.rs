@@ -303,12 +303,15 @@ pub fn handle(state: &mut DuoWc, event: InputEvent<LibinputInputBackend>) {
             state.device_state.device_added(device.sysname(), &device.name(), typing);
             // A mouse or a touchpad: the seat's pointer (crate::pointer).
             state.pointer_device_added(&device);
+            // Laptop mode's keyboard panel follows what is plugged.
+            state.laptop_input_devices_changed();
         }
         InputEvent::DeviceRemoved { device } => {
             crate::tablet::device_removed(state, &device);
             crate::penbutton::device_removed(&device);
             state.device_state.device_removed(device.sysname());
             state.pointer_device_removed(&device);
+            state.laptop_input_devices_changed();
         }
         // A mouse or a touchpad (crate::pointer); only the devices taken as
         // one (never the digitizer's own HID collections).

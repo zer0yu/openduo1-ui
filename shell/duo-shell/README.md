@@ -265,7 +265,9 @@ layouts Hungarian + English, completion on).
   file by id, StartupWMClass or executable. **On a desk** (an external
   display, laptop mode's desk panel: `dockmodel.is_desk`) there is no
   dock: the desk has its own taskbar (below); **laptop mode's keyboard
-  panel** has no dock at all (no peek either).
+  panel** has no dock at all (no peek either) — while its deck is shown:
+  plugged a keyboard one can type on (`laptop.deck_suspended`), the panel
+  is a workspace again and the panel's own dock rules apply.
 - **A desk** (`deskmodel.py` pure, `taskbar.py`, `deskmenu.py`, home.py's
   desk mode; 2026-11-13, the owner: "a desktop, not the phone's home
   screen", for laptop mode and a TV alike). An external display and laptop
@@ -324,6 +326,9 @@ layouts Hungarian + English, completion on).
   (`keyboardmodel.NAMES`; one not configured with a "+") and no labels
   under it; redrawn only when what it shows changes
   (`laptopmodel.signature`: the layout, Shift, Caps Lock, AltGr, the list).
+  While `laptop.deck_suspended` (a keyboard one can type on is plugged)
+  the labels and the strip leave with the deck: `laptopmodel.keys_panel`
+  is None and the overlay surface hides.
 - **The deck's strip** (`laptopmodel.strip_labels`, `voicestatus.py`,
   `voicemodel.py`; 2026-11-19, buttons 2026-11-20): the row above the keys
   — the XKB group in force on the left, the focused input method on the

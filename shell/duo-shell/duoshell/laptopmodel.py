@@ -27,9 +27,13 @@ def summary(state):
 
 
 def keys_panel(state):
-    """The keyboard panel while laptop mode is on, else None."""
+    """The keyboard panel while laptop mode shows its deck there, else
+    None — also None while the deck is suspended (a hardware keyboard is
+    plugged: the panel is a normal workspace, no key labels)."""
     lt = summary(state)
-    return lt.get("keys") if lt else None
+    if not lt or lt.get("deck_suspended"):
+        return None
+    return lt.get("keys")
 
 
 def desk_panel(state):

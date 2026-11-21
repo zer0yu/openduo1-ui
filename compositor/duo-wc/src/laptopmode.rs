@@ -111,6 +111,9 @@ pub struct Laptop {
     group_seen: u32,
     /// The Fn layer is held (the full deck's Fn key).
     fn_held: bool,
+    /// A keyboard one can type on is plugged: the virtual deck is
+    /// suspended and the keyboard panel is a normal workspace again.
+    deck_suspended: bool,
 }
 
 /// duo-wc's state file of laptop mode's live settings:
@@ -154,6 +157,7 @@ impl Laptop {
             menu: None,
             group_seen: 0,
             fn_held: false,
+            deck_suspended: false,
         }
     }
 }
@@ -172,9 +176,12 @@ impl DuoWc {
             || (self.laptop_on() && self.laptop.desk == name)
     }
 
-    /// Whether this panel is laptop mode's keyboard panel now.
+    /// Whether this panel is laptop mode's keyboard panel now — as an
+    /// input deck: while a keyboard one can type on is plugged the deck is
+    /// suspended and the panel is a normal workspace (touches go to its
+    /// surfaces, windows may open there, the overview covers it).
     pub fn is_laptop_keys(&self, name: &str) -> bool {
-        self.laptop_on() && self.laptop.keys == name
+        self.laptop_on() && self.laptop.keys == name && !self.laptop.deck_suspended
     }
 
     /// The desk panel, while laptop mode is on.
@@ -298,6 +305,76 @@ impl DuoWc {
         crate::ipc::broadcast(self, &serde_json::json!({ "event": "laptop_deck", "deck": deck.name() }));
     }
 
+    /// A hardware keyboard or pointer device came or went (libinput's,
+    /// after `device_state` and `pointer.devices` are updated): the
+    /// keyboard panel's rules change — a keyboard one can type on
+    /// suspends the virtual deck (the panel is a normal workspace
+    /// again), a pointer presents the `touchpad` deck as `full` while
+    /// it is plugged ([`laptop::effective_deck`]).
+    pub fn laptop_input_devices_changed(&mut self) {
+        if !self.laptop_on() {
+            return;
+        }
+        let suspend = self.device_state.ext_keyboard();
+        if suspend != self.laptop.deck_suspended {
+            self.laptop_suspend_deck(suspend);
+            return;
+        }
+        if self.laptop.deck_suspended {
+            return;
+        }
+        let effective = self.effective_deck();
+        if self.laptop.layout.as_ref().map(|l| l.deck) == Some(effective) {
+            return;
+        }
+        info!(
+            pref = self.laptop.config.deck.name(),
+            presenting = effective.name(),
+            "laptop deck: the presentation follows the pointer devices"
+        );
+        // set_laptop_deck's contract: nothing stays down against a
+        // layout that is gone.
+        self.laptop_touch_cancel();
+        for ev in self.laptop.mods.release_all() {
+            self.laptop_emit(ev, 0);
+        }
+        self.laptop.layout = None;
+        self.laptop.gfx.forget("lt/");
+        self.laptop_prepare();
+        self.queue_redraw_all();
+        self.events_dirty = true;
+    }
+
+    /// The virtual deck suspended or restored: suspended (a keyboard one
+    /// can type on came), the keyboard panel is a normal workspace — its
+    /// touches go to its surfaces, windows may open there, the overview
+    /// covers it; restored (it went), the deck comes back and windows
+    /// placed there meanwhile go to the desk, as at `laptop_enter`.
+    /// Everything else of laptop mode — the desk, the deck preference,
+    /// the pointer — is untouched.
+    fn laptop_suspend_deck(&mut self, suspend: bool) {
+        info!(suspend, "laptop mode: the virtual deck {}", if suspend { "suspends" } else { "is back" });
+        self.laptop.deck_suspended = suspend;
+        // Nothing stays down against a layout that is gone.
+        self.laptop_touch_cancel();
+        for ev in self.laptop.mods.release_all() {
+            self.laptop_emit(ev, 0);
+        }
+        self.desk.drag = None;
+        self.laptop.layout = None;
+        self.laptop.menu = None;
+        self.laptop.gfx.forget("lt/");
+        if !suspend {
+            self.laptop_move_to_desk();
+            self.place_all();
+            self.refresh_keyboard_focus();
+            self.laptop_prepare();
+        }
+        self.events_dirty = true;
+        self.queue_redraw_all();
+        crate::ipc::broadcast(self, &serde_json::json!({ "event": "laptop_deck", "suspended": suspend }));
+    }
+
     fn laptop_enter(&mut self, origin: Origin) -> anyhow::Result<()> {
         if self.pose != crate::pose::Pose::Dual {
             anyhow::bail!("laptop mode needs both panels (the pose is {})", self.pose.describe());
@@ -321,6 +398,9 @@ impl DuoWc {
         self.laptop.layout = None;
         self.laptop.menu = None;
         self.laptop.fn_held = false;
+        // Entering with a keyboard plugged: the deck starts suspended and
+        // the panel is a workspace at once (its windows stay there).
+        self.laptop.deck_suspended = self.device_state.ext_keyboard();
         self.laptop.gfx.forget("lt/");
         self.laptop_move_to_desk();
         if self.active_output.as_deref() != Some(desk.as_str())
@@ -363,7 +443,9 @@ impl DuoWc {
             let data = window_data(window);
             let placement = data.placement.borrow().clone();
             let away = match &placement {
-                Placement::Output(name) => *name == keys,
+                // The suspended deck's panel is a workspace: its own
+                // windows stay (only spanning ones leave).
+                Placement::Output(name) => *name == keys && !self.laptop.deck_suspended,
                 Placement::Span => true,
             };
             if !away {
@@ -390,6 +472,7 @@ impl DuoWc {
         let desk = self.laptop.desk.clone();
         self.laptop_release_keys();
         self.laptop.on = None;
+        self.laptop.deck_suspended = false;
         self.laptop.layout = None;
         self.laptop.menu = None;
         self.laptop.board = None;
@@ -509,11 +592,15 @@ impl DuoWc {
         if !self.laptop_on() {
             return Some(target);
         }
-        let (keys, desk_name) = (&self.laptop.keys, &self.laptop.desk);
+        let desk_name = &self.laptop.desk;
         let desk = Target::Panel(desk_name.clone());
         Some(match target {
             Target::Span => desk,
-            Target::Panel(ref name) | Target::Half(ref name, _) if name == keys || name == desk_name => desk,
+            Target::Panel(ref name) | Target::Half(ref name, _)
+                if self.is_laptop_keys(name) || name == desk_name =>
+            {
+                desk
+            }
             other => other,
         })
     }
@@ -538,14 +625,31 @@ impl DuoWc {
         self.laptop_group().map(|g| g.form).unwrap_or_default()
     }
 
+    /// Whether a hardware pointer (a mouse, a trackpad) is plugged: the
+    /// seat's pointer devices other than the virtual touchpad's
+    /// [`POINTER_DEVICE`].
+    fn laptop_ext_pointer(&self) -> bool {
+        self.pointer.devices.iter().any(|d| d != POINTER_DEVICE)
+    }
+
+    /// The deck the keyboard panel presents: the preference under the
+    /// external-pointer rule ([`laptop::effective_deck`]).
+    fn effective_deck(&self) -> laptop::Deck {
+        laptop::effective_deck(self.laptop.config.deck, self.laptop_ext_pointer())
+    }
+
     /// The keyboard panel's layout for its size, the layout in force and
-    /// the deck now.
+    /// the deck presented now (none while the deck is suspended: the
+    /// panel is a normal workspace then).
     fn laptop_layout(&mut self) -> Option<&Layout> {
+        if self.laptop.deck_suspended {
+            return None;
+        }
         let output = self.output_by_name(&self.laptop.keys)?;
         let g = self.space.output_geometry(&output)?;
         let size = (g.size.w as f64, g.size.h as f64);
         let form = self.laptop_form();
-        let deck = self.laptop.config.deck;
+        let deck = self.effective_deck();
         if self.laptop.layout.as_ref().map(|l| (l.size, l.form, l.deck)) != Some((size, form, deck)) {
             debug!(w = size.0, h = size.1, iso = form.iso, deck = deck.name(), "laptop keyboard laid out");
             let layout = laptop::layout(size.0, size.1, form, deck);
@@ -1001,13 +1105,15 @@ impl DuoWc {
             fn_held: on && self.laptop.fn_held,
             latched: if on { self.laptop.mods.latched() } else { Vec::new() },
             menu: if on { self.laptop.menu.as_ref().map(laptop::MenuSummary::of) } else { None },
+            ext_pointer: on && self.laptop_ext_pointer(),
+            deck_suspended: on && self.laptop.deck_suspended,
         }
     }
 
     /// Lay the keyboard panel out now if it is not (before a snapshot: the
     /// shell gets the layout with the first state of laptop mode).
     pub fn laptop_prepare(&mut self) {
-        if self.laptop_on() {
+        if self.laptop_on() && !self.laptop.deck_suspended {
             let _ = self.laptop_layout();
         }
     }

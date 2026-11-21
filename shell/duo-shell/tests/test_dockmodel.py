@@ -142,6 +142,16 @@ class DesktopTaskbarTest(unittest.TestCase):
         self.assertEqual(dm.wanted(off, "DSI-2"), "home")
         self.assertEqual(len(dm.windows_on(windows, "DSI-1", off)), 2)
 
+    def test_a_suspended_deck_leaves_its_panel_a_workspace(self):
+        # A hardware keyboard is plugged: the keys panel is a normal
+        # workspace — its dock policy is the panel's own again.
+        laptop = {"on": True, "desk": "DSI-1", "keys": "DSI-2", "deck_suspended": True}
+        st = {"pose": "dual", "lit": ["DSI-1", "DSI-2"], "laptop": laptop, "home": ["DSI-2"]}
+        self.assertFalse(dm.is_laptop_keys(st, "DSI-2"))
+        self.assertTrue(dm.is_desk(st, "DSI-1"))
+        self.assertEqual(dm.wanted(st, "DSI-2"), "home")
+        self.assertTrue(dm.may_peek(st, "DSI-2"))
+
 
 class DockShowsTest(unittest.TestCase):
     def test_no_standing_taskbar_in_span(self):
