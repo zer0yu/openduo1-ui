@@ -44,6 +44,8 @@
 //! external_idle_timeout = 600  # the idle timeout while one is up (0 never; panels: idle_timeout)
 //! external_trackpad = off   # DSI-1 | DSI-2: that panel is the display's touchpad (crate::trackpad)
 //! xkb_layout = hu           # a plugged keyboard's layout (also xkb_variant, xkb_options, xkb_model)
+//! input_method = off        # fcitx5: only that program may be the input method (a real IME:
+//!                           # fcitx5/WowType; the OSK types through the virtual keyboard then)
 //! laptop_auto = off         # on: the laptop posture turns laptop mode on (crate::laptopmode)
 //! laptop_keys = DSI-2       # the keyboard panel when the posture does not say (DSI-1 | DSI-2)
 //! external_on_connect = ask # a display plugged: ask, desk or mirror (crate::mirror)
@@ -182,6 +184,15 @@ pub struct Config {
     /// A display as a desk or a mirror (`external_on_connect`,
     /// `external_mirror`, crate::mirror).
     pub display: crate::mirror::Settings,
+    /// A real input method runs (`input_method`: its program's name, for
+    /// the log and the session's own reading; the mechanism is the
+    /// `input-method` factory ask): only a connection that asked for it
+    /// sees the seat's one input-method global. Off: every trusted client
+    /// may (the on-screen keyboard, the classic setup). A second
+    /// `get_input_method` silences the first, so the OSK losing the global
+    /// while it is set is intended (its keys go through the virtual
+    /// keyboard instead: squeekboard).
+    pub input_method: Option<String>,
     /// A plugged keyboard's layout (`xkb_*`).
     pub xkb: Xkb,
     /// Laptop mode (`laptop_*`, crate::laptopmode).
@@ -243,6 +254,7 @@ impl Default for Config {
             confirm_users: vec!["polkitd".to_owned()],
             external: crate::extout::Config::default(),
             display: crate::mirror::Settings::default(),
+            input_method: None,
             xkb: Xkb::default(),
             laptop: crate::laptop::Config::default(),
             touchpad_drag_lock: false,
@@ -302,6 +314,21 @@ impl Config {
                     config.session_lock = parse_switch(value).ok_or_else(|| {
                         format!("line {}: session_lock is on or off, not {value}", number + 1)
                     })?;
+                }
+                "input_method" => {
+                    let value = value.trim();
+                    config.input_method = match value {
+                        "off" | "" | "none" => None,
+                        _ if value.chars().all(|c| c.is_ascii_alphanumeric() || "-_.+@".contains(c)) => {
+                            Some(value.to_owned())
+                        }
+                        _ => {
+                            return Err(format!(
+                                "line {}: input_method is an executable's name or off, not {value}",
+                                number + 1
+                            ))
+                        }
+                    };
                 }
                 "atomic_wake" => {
                     config.atomic_wake = parse_switch(value).ok_or_else(|| {

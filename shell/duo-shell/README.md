@@ -18,7 +18,14 @@ word completion, long-press accents) since 2026-11-09, with **squeekboard**
 the session's (`compositor/duo-wc/dist/osk`); the
 shell talks to whichever owns `sm.puri.OSK0`. This directory carries their
 packages (`install.sh`) and defaults (`90_duo2-os.gschema.override`: the
-layouts Hungarian + English, completion on).
+layouts Hungarian + English, completion on). While duo-wc's `input_method`
+reserves the seat's input-method object for a real IME (fcitx5;
+DUO_WC_FEATURES `fcitx-im`, 2026-11-21) the keyboard is squeekboard
+necessarily — phosh-osk-stub's letters go through that object — and no
+`activate` reaches it, so the shell drives its `SetVisible` itself on the
+compositor's `osk_wanted` (`drive_osk`, `oskpolicy.drive`: a focused,
+enabled text field, except while locked, put away or under the laptop
+deck), calling only on transitions so the bar's button still works.
 
 ## What it does
 
@@ -320,12 +327,19 @@ layouts Hungarian + English, completion on).
   big with Shift and the other small in the corner, the AltGr symbol small
   at the bottom right in blue (big with AltGr in force), words (Esc, Shift,
   Enter) smaller than signs (arrows, the delete key; a two-row Enter keeps
-  a one-row key's size), the layout key (`HU`) a little blue, Cantarell
+  a one-row key's size), the layout key (`HU`) a little blue — since
+  2026-11-21 the input-language key: a tap runs the same IME cycle as the
+  strip's cell (one Chinese/English switch, not two systems) and the cap
+  shows the language's compact tag while WowType types (`中`/`EN`,
+  `voicemodel.lang_tag`; a keyboard engine keeps the layout's own name);
+  held, it still brings the list of layouts — Cantarell
   Bold, sized to the cap; while the list of layouts is up (`laptop.menu`,
-  the layout key held) its entries' names in their own language
+  the layout key held or the strip's left cell tapped) its entries' names
+  in their own language
   (`keyboardmodel.NAMES`; one not configured with a "+") and no labels
   under it; redrawn only when what it shows changes
-  (`laptopmodel.signature`: the layout, Shift, Caps Lock, AltGr, the list).
+  (`laptopmodel.signature`: the layout, Shift, Caps Lock, AltGr, the
+  language tag, the list).
   While `laptop.deck_suspended` (a keyboard one can type on is plugged)
   the labels and the strip leave with the deck: `laptopmodel.keys_panel`
   is None and the overlay surface hides.

@@ -37,6 +37,15 @@ def next_im(name, mode=""):
     return "keyboard-us", ""
 
 
+def lang_tag(name, mode=""):
+    """The input-language keycap's compact tag: `中`/`EN` while a WowType
+    mode types; "" for a keyboard engine — the cap then falls back to the
+    layout's own name (the HU/US the keys produce)."""
+    if name != "wowtype":
+        return ""
+    return MODES.get(mode, "中")
+
+
 def listening(outputs):
     """True when any capture stream belongs to fcitx5 (the voice mic)."""
     for out in outputs or []:
@@ -79,4 +88,12 @@ def voice_state(im, is_listening, has_model, wow_up=True, mic=True, fcitx_ok=Tru
     return "ready", ""
 
 
-__all__ = ["im_display", "listening", "mic_present", "model_present", "next_im", "voice_state"]
+__all__ = [
+    "im_display",
+    "lang_tag",
+    "listening",
+    "mic_present",
+    "model_present",
+    "next_im",
+    "voice_state",
+]

@@ -59,12 +59,14 @@ pub const TRUST_FD: i32 = 3;
 
 /// What this duo-wc offers that the session may choose by
 /// (`DUO_WC_FEATURES`, space-separated): `phosh-osk`, the globals the
-/// on-screen keyboard phosh-osk-stub waits for (crate::devicestate). The
-/// session starts it only when the compositor that started the session says
-/// so: an older duo-wc (duo-wc.last-good put back after a failed update)
-/// has not got them, and phosh-osk-stub would then wait for ever with no
-/// keyboard at all, so the session starts squeekboard instead.
-pub const FEATURES: &str = "phosh-osk";
+/// on-screen keyboard phosh-osk-stub waits for (crate::devicestate); and
+/// `fcitx-im` while `input_method` reserves the input-method global for a
+/// real IME (fcitx5): the on-screen keyboard cannot have it then, so the
+/// session starts squeekboard (it types through the virtual keyboard) and
+/// keeps fcitx5 up.
+pub fn features(im: bool) -> String {
+    format!("phosh-osk{}", if im { " fcitx-im" } else { "" })
+}
 
 /// Start the session, and stop the compositor when it exits.
 ///
@@ -78,6 +80,7 @@ pub fn spawn(
     command: Vec<String>,
     running: Arc<AtomicBool>,
     factory: OwnedFd,
+    features: String,
 ) -> Result<Session> {
     let (program, arguments) = command.split_first().expect("parse rejects an empty command");
     let raw = factory.as_raw_fd();
@@ -85,7 +88,7 @@ pub fn spawn(
     command_line
         .args(arguments)
         .env("DUO_WC_TRUST_FD", TRUST_FD.to_string())
-        .env("DUO_WC_FEATURES", FEATURES)
+        .env("DUO_WC_FEATURES", features)
         .process_group(0);
     // Safety: only async-signal-safe calls between fork and exec.
     unsafe {

@@ -203,8 +203,12 @@ notifications, dock, lock screen client, the overview's card labels) is
   focus_output DSI-2`) gives a panel the keyboard on purpose: the bar's
   keyboard button uses it. While the **task overview** is open the
   on-screen keyboard is not drawn and its zone does not shrink the windows
-  (the cards no longer shift). Input-method popups
-  (candidate lists) are not drawn (squeekboard has none). **In span** the
+  (the cards no longer shift). **Input-method popups** (an IME's candidate
+  list, 2026-11-21) are tracked like xdg popups (`PopupManager`) and drawn
+  above the window they belong to, anchored to the field's cursor
+  rectangle: `parent_geometry` returns the window's surface-local
+  geometry, so the popup's offset lands on the window's position, not the
+  output's origin. **In span** the
   keyboard goes on the panel the text field is NOT on (the panel whose window
   was touched last; touching the keyboard itself does not count), over the
   spanning window, which keeps its full height: its area leaves the keyboard's
@@ -267,10 +271,34 @@ notifications, dock, lock screen client, the overview's card labels) is
   keyboard needs only the activated app id, for its `ignore-activation`
   list) and `zwlr_data_control_manager_v1` (Smithay's, beside the ext one:
   the keyboard's paste key). All three are guarded like the rest. The
-  session is told `DUO_WC_FEATURES=phosh-osk` (`session.rs` `FEATURES`):
+  session is told `DUO_WC_FEATURES=phosh-osk` (`session.rs` `features()`):
   the `osk` script starts phosh-osk-stub only then, so an older duo-wc put
   back from `duo-wc.last-good` gets squeekboard rather than a keyboard that
   never appears.
+- **A real input method: `input_method = fcitx5`** (2026-11-21). A seat
+  has exactly one input-method object and a second `get_input_method`
+  silences the first, so it can be held by exactly one client: while the
+  option is set, only a connection that asked for it (the `input-method`
+  packet on the trust factory, `duoctl exec-trusted --wayland-im`,
+  `ClientState::input_method`) sees `zwp_input_method_manager_v2` at all.
+  The session keeps `fcitx5 -r` up on such a connection (DUO_WC_FEATURES
+  gains `fcitx-im`, `session.rs` `features()`; `-r` takes the bus name back
+  whenever D-Bus activation started an untrusted instance that could never
+  be the input method). Wayland input contexts then form on enabled text
+  inputs and an IME's keys, preedit and candidate popups behave like they
+  do under phoc: the pinyin path (WowType zh, `shi` → `是`) was verified
+  end-to-end on the Duo 1. The **on-screen keyboard then cannot be the
+  input method**: phosh-osk-stub types its letters through `commit_string`
+  on that object, so the `osk` script picks squeekboard instead — it types
+  through the virtual keyboard, which reaches the focused client directly,
+  not through the IME's grab. And since no `activate` reaches the keyboard
+  either, its show/hide no longer comes from the protocol: the compositor
+  exports `osk_wanted` (a focused, enabled text field, `textspy.rs`) in the
+  state and the shell drives the keyboard's `sm.puri.OSK0` `SetVisible` on
+  its transitions (except while locked, put away or under the laptop deck;
+  `duoshell/oskpolicy.py` `drive`). With `input_method` unset everything is
+  as before: every trusted client sees the global and the OSK is the input
+  method itself.
 - **The on-screen keyboard's keymap reaches every app** (`keymapsync.rs`,
   2026-11-12). phosh-osk-stub types Return, Tab, the arrows and Escape
   through the virtual keyboard, with a keymap of its own (letters go through
@@ -1178,7 +1206,7 @@ if they are installed). On the phone:
 | `/usr/local/lib/duo-wc/duo-wc.last-good` | the binary the last `install.sh` replaced, if it was running: the way back (`sudo install -m 0755` it over `/usr/local/bin/duo-wc`, restart) |
 | `/usr/local/lib/duo-wc/hello` | what each terminal shows first, then `bash -l` |
 | `/usr/local/lib/duo-wc/xwayland/Xwayland` | the wrapper duo-wc starts Xwayland through (`dist/xwayland-wrapper`): hands duo-wc's X display sockets to `/usr/bin/Xwayland` ("X11 apps") |
-| `/etc/duo-wc/duo-wc.conf` | defaults (`hinge_gap`, `scale`, `idle_timeout`, `idle_inhibit`, `touch_wake`, `power_key_suspend`); never overwritten (a key it lacks takes its default) |
+| `/etc/duo-wc/duo-wc.conf` | defaults (`hinge_gap`, `scale`, `idle_timeout`, `idle_inhibit`, `touch_wake`, `power_key_suspend`, `input_method`); never overwritten (a key it lacks takes its default) |
 | `/etc/duo-wc/duo-wc.conf.dist` | the shipped config with every key documented; always replaced |
 | `/etc/systemd/system/duo-wc.service` | the unit |
 | `/etc/systemd/logind.conf.d/50-duo-wc-power-key.conf` | logind ignores the power key (duo-wc owns it); logind is reloaded when it changes |
@@ -1968,8 +1996,11 @@ Chromium, Firefox, Angelfish and foot need none of them;
 into every app. `duoctl exec-trusted [--wayland] [--keep-trust] -- CMD`
 runs CMD with a trusted `WAYLAND_SOCKET` (and the factory passed on): the
 session starts the shell (`--keep-trust`) and the on-screen keyboard with it.
-`--capture` / `--keep-capture` do the same with a capture-only connection
-and factory (the session starts the portal backend so).
+`--wayland-im` is the same trusted connection plus the one capability that
+`input_method` reserves: while it is set, only such a connection sees the
+seat's input-method global (the session's fcitx5). `--capture` /
+`--keep-capture` do the same with a capture-only connection and factory
+(the session starts the portal backend so).
 
 duo-wc makes itself **non-dumpable** at start (the kernel has no Yama: any
 process of the same user could otherwise ptrace the compositor), and so do

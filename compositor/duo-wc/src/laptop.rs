@@ -397,9 +397,15 @@ pub enum Kind {
     Mod(ModKind),
     /// Ends laptop mode when held [`EXIT_HOLD_MS`].
     Exit,
-    /// The layout in force: tapped, the next one; held [`LAYOUT_HOLD_MS`],
-    /// a list of layouts ([`menu`]).
+    /// The input-language key: tapped, the shell's `English -> WowType 中
+    /// -> WowType EN` cycle (the same as the strip's [`Kind::Ime`] cell);
+    /// held [`LAYOUT_HOLD_MS`], a list of layouts ([`menu`]). Its label is
+    /// the layout in force, which the shell replaces with the input
+    /// language's compact tag (`中`/`EN`).
     Layout,
+    /// The strip's layout cell at the left: tapped, the list of layouts
+    /// (the one the layout key's hold brings up).
+    Menu,
     /// The Fn layer key: held, the keys in [`fn_map`] type their alternate
     /// (Insert, Page Up, Page Down); not a seat key itself.
     Fn,
@@ -938,14 +944,21 @@ pub fn layout(w: f64, h: f64, form: Form, deck: Deck) -> Layout {
         }
         y += rh + if r == 0 { row0_gap } else { 0.0 };
     }
-    // The strip's controls: the input method in the middle (the shell gets
-    // the tap and switches Fcitx5), the deck switch before the voice dot's
-    // room, and Exit at the right end (Spec §45: not on a keycap).
+    // The strip's controls: the layout-list opener at the left, the input
+    // method in the middle (the shell gets the tap and switches Fcitx5),
+    // the deck switch before the voice dot's room, and Exit at the right
+    // end (Spec §45: not on a keycap).
     let cell = Rect::new(strip.x + strip.w - EXIT_STRIP_W, strip.y, EXIT_STRIP_W, strip.h);
     let deck_cell =
         Rect::new(cell.x - VOICE_STRIP_W - STRIP_CONTROL_GAP - DECK_STRIP_W, strip.y, DECK_STRIP_W, strip.h);
     let im_x = strip.x + STRIP_LEFT_W + STRIP_CONTROL_GAP;
     let im_w = deck_cell.x - STRIP_CONTROL_GAP - im_x;
+    let menu_cell = Rect::new(strip.x, strip.y, STRIP_LEFT_W, strip.h);
+    keys.push(Key {
+        def: KeyDef { id: "menu", code: 0, label: "", units: 0.0, kind: Kind::Menu, part: Part::Whole },
+        cell: menu_cell,
+        cap: menu_cell.inset(1.0),
+    });
     if im_w >= 48.0 {
         let cell = Rect::new(im_x, strip.y, im_w, strip.h);
         keys.push(Key {
@@ -1366,6 +1379,7 @@ impl LayoutSummary {
                         Kind::Mod(_) => "mod",
                         Kind::Exit => "exit",
                         Kind::Layout => "layout",
+                        Kind::Menu => "menu",
                         Kind::Fn => "fn",
                         Kind::Voice => "voice",
                         Kind::Deck => "deck",
@@ -1586,7 +1600,7 @@ mod tests {
             let l = layout(757.0, 538.0, Form { iso }, Deck::Touchpad);
             assert_eq!(
                 l.keys.len(),
-                rows(Form { iso }, Deck::Touchpad).iter().map(|r| r.len()).sum::<usize>() + 3 // the strip's IME, deck and exit
+                rows(Form { iso }, Deck::Touchpad).iter().map(|r| r.len()).sum::<usize>() + 4 // the strip's menu, IME, deck and exit
             );
             assert!((l.board.y - (MARGIN + STRIP_H + STRIP_GAP)).abs() < 1e-9);
             assert!(l.touchpad.y >= l.board.y + l.board.h + SPACING - 1e-9);
@@ -1919,11 +1933,12 @@ mod tests {
         let s = LayoutSummary::of(&layout(757.0, 538.0, Form { iso: true }, Deck::Touchpad), b.group(0));
         assert_eq!(
             s.keys.len(),
-            rows(Form { iso: true }, Deck::Touchpad).iter().map(|r| r.len()).sum::<usize>() + 3 // the strip's IME, deck and exit
+            rows(Form { iso: true }, Deck::Touchpad).iter().map(|r| r.len()).sum::<usize>() + 4 // the strip's menu, IME, deck and exit
         );
         assert_eq!(s.keys.iter().filter(|k| k.kind == "mod").count(), 6);
         assert_eq!(s.keys.iter().filter(|k| k.kind == "voice").count(), 1);
         assert_eq!(s.keys.iter().filter(|k| k.kind == "layout").count(), 1);
+        assert_eq!(s.keys.iter().filter(|k| k.kind == "menu").count(), 1);
         assert_eq!(s.keys.iter().filter(|k| k.kind == "ime").count(), 1);
         assert_eq!(s.keys.iter().filter(|k| k.kind == "deck").count(), 1);
         assert_eq!(s.keys.iter().find(|k| k.id == "deck").unwrap().label, "Full");

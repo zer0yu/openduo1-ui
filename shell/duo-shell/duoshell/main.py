@@ -115,6 +115,12 @@ class Shell:
             "notifications": [],
         }
         self.osk_history = oskpolicy.History()
+        # duo-wc's input_method (DUO_WC_FEATURES "fcitx-im"): the seat's
+        # input-method object is a real IME's, the OSK's `activate` never
+        # comes — the compositor's osk_wanted drives its SetVisible instead
+        # (drive_osk; _osk_driven: what it was last told).
+        self.im_driven = " fcitx-im " in " %s " % os.environ.get("DUO_WC_FEATURES", "")
+        self._osk_driven = None
         self.battery_path = status.find_battery()
         self.wifi_iface = status.find_wifi_iface()
         log("battery %s, wifi %s" % (self.battery_path, self.wifi_iface))
@@ -675,7 +681,7 @@ class Shell:
             reason = self._voice_reason()
             if reason:
                 im_text = "%s — %s" % (im_text or _("IME"), reason)
-        strip = (im_text, voice.state)
+        strip = (im_text, voice.state, voicemodel.lang_tag(voice.im, voice.mode))
         laptopkeys.sync(self, self.wc_state, self.laptop_keys_for, strip)
         self._voice_gate()
 
@@ -1155,6 +1161,8 @@ class Shell:
                 # duo-wc locked by the rules itself (a fold, a blank: it
                 # does not wait for us): duo-lock takes the lock over.
                 self.restore_lock()
+            if any(c in changed for c in ("locked", "laptop")):
+                self.drive_osk()
             if "power" in changed or "ambient" in changed:
                 self.screen_state(st)
             if "osk" in changed:
@@ -1518,9 +1526,29 @@ class Shell:
         # the keyboard still says visible, but nothing shows; the button
         # brings it back (focus_output) rather than hiding it.
         self.state["osk_away"] = bool(st.get("osk_away"))
+        self.drive_osk()
         self.note_osk()
         self._voice_gate()
         self.refresh()
+
+    def drive_osk(self):
+        """The OSK's show/hide while the input-method object is a real
+        IME's (fcitx-im): no `activate` reaches it, so the compositor's
+        osk_wanted (a focused, enabled text field) drives its SetVisible.
+        Calls only on a transition: the bar's button may still set it by
+        hand, and it stays until the next change."""
+        if not self.im_driven:
+            return
+        st = self.wc_state or {}
+        want = oskpolicy.drive(
+            bool(st.get("osk_wanted")),
+            bool(st.get("osk_away")),
+            bool(st.get("locked")),
+            laptopmodel.summary(st) is not None,
+        )
+        if want != self._osk_driven:
+            self._osk_driven = want
+            self.keyboard.set_visible(want)
 
     def note_osk(self):
         shown = bool(self.keyboard.visible) and not self.state.get("osk_away")

@@ -254,8 +254,19 @@ pub fn run(options: cli::Options) -> Result<()> {
         // with a virtual keyboard. Those two (they read and type into
         // everything) are only for trusted clients: the session's (crate::trust).
         text_input_state: TextInputManagerState::new::<DuoWc>(&display_handle),
-        input_method_state: InputMethodManagerState::new::<DuoWc, _>(&display_handle, |client| {
-            ClientState::may_bind(client, trust::Guarded::InputMethod)
+        input_method_state: InputMethodManagerState::new::<DuoWc, _>(&display_handle, {
+            // A seat has exactly one input-method object; a second
+            // `get_input_method` silences the first. `input_method` set:
+            // only a connection that asked for it (`input-method` on the
+            // trust factory, `ClientState::input_method`) sees the global —
+            // the session's real IME (fcitx5); every other trusted client
+            // types through the virtual keyboard.
+            let only = config.input_method.is_some();
+            move |client| {
+                ClientState::may_bind(client, trust::Guarded::InputMethod)
+                    && (!only
+                        || client.get_data::<ClientState>().map(|data| data.input_method).unwrap_or(false))
+            }
         }),
         virtual_keyboard_state: VirtualKeyboardManagerState::new::<DuoWc, _>(&display_handle, |client| {
             ClientState::may_bind(client, trust::Guarded::VirtualKeyboard)
@@ -503,7 +514,13 @@ pub fn run(options: cli::Options) -> Result<()> {
     let session = match options.session {
         Some(command) => {
             let factory = ipc::factory(&event_loop.handle(), trust::FactoryLevel::Full)?;
-            Some(session::spawn(&event_loop.handle(), command, state.running.clone(), factory)?)
+            Some(session::spawn(
+                &event_loop.handle(),
+                command,
+                state.running.clone(),
+                factory,
+                session::features(config.input_method.is_some()),
+            )?)
         }
         None => None,
     };

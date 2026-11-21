@@ -46,9 +46,24 @@ case " ${DUO_WC_FEATURES:-} " in
 *" phosh-osk "*) offered=1 ;;
 esac
 
+# `input_method` set (DUO_WC_FEATURES "fcitx-im"): the seat's one
+# input-method object is a real IME's (fcitx5), the OSK does not even see
+# the global. phosh-osk-stub types its letters through commit_string on
+# that object, so it could not type at all then; squeekboard types through
+# the virtual keyboard instead and keeps working. Its show/hide comes from
+# the shell's SetVisible on the compositor's osk_wanted (no `activate`
+# event reaches it any more).
+im=
+case " ${DUO_WC_FEATURES:-} " in
+*" fcitx-im "*) im=1 ;;
+esac
+
 pick=squeekboard
 if [ "$choice" != squeekboard ]; then
-    if [ -n "$offered" ] && command -v phosh-osk-stub >/dev/null 2>&1; then
+    if [ -n "$im" ]; then
+        [ "$choice" = phosh-osk-stub ] &&
+            echo "osk: phosh-osk-stub asked for, but the input method is a real IME's now (its letters need it): squeekboard instead" >&2
+    elif [ -n "$offered" ] && command -v phosh-osk-stub >/dev/null 2>&1; then
         pick=phosh-osk-stub
     elif [ "$choice" = phosh-osk-stub ]; then
         if [ -n "$offered" ]; then

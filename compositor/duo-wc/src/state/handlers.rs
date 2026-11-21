@@ -515,19 +515,26 @@ impl WlrLayerShellHandler for DuoWc {
     }
 }
 
-/// Input-method popups (candidate lists) are not shown yet: squeekboard has
-/// none. The text field's place is still told, so one could be placed later.
+/// Input-method popups: a candidate bar the active input method (fcitx5)
+/// anchors to the text field's cursor. Tracked like xdg popups so the
+/// renderer draws them above the window they belong to.
 impl InputMethodHandler for DuoWc {
-    fn new_popup(&mut self, _surface: InputPopupSurface) {
-        debug!("input-method popup (not shown)");
+    fn new_popup(&mut self, surface: InputPopupSurface) {
+        if let Err(err) = self.popups.track_popup(PopupKind::from(surface)) {
+            warn!(?err, "failed to track an input-method popup");
+        }
     }
 
-    fn dismiss_popup(&mut self, _surface: InputPopupSurface) {}
+    fn dismiss_popup(&mut self, surface: InputPopupSurface) {
+        if let Some(parent) = surface.get_parent().map(|parent| parent.surface.clone()) {
+            let _ = PopupManager::dismiss_popup(&parent, &PopupKind::from(surface));
+        }
+    }
 
     fn popup_repositioned(&mut self, _surface: InputPopupSurface) {}
 
     fn parent_geometry(&self, parent: &WlSurface) -> Rectangle<i32, Logical> {
-        self.window_for_surface(parent).and_then(|w| self.space.element_geometry(&w)).unwrap_or_default()
+        self.window_for_surface(parent).map(|w| w.geometry()).unwrap_or_default()
     }
 }
 

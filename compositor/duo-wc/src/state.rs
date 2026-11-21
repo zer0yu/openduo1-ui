@@ -88,6 +88,11 @@ pub struct ClientState {
     /// screen-capture globals, none of the other guarded ones
     /// ([`crate::trust::Grant`]).
     pub capture: bool,
+    /// Asked for the input method specifically (`input-method` on the
+    /// factory or `trusted_socket`): while `input_method` is set only such
+    /// a client sees the seat's one input-method global (a real IME holds
+    /// it; every other client types through the virtual keyboard).
+    pub input_method: bool,
     /// When it was made (trusted clients; the on-screen keyboard's start-up
     /// blink, [`crate::oskstart`]).
     pub connected: Option<Instant>,
@@ -676,6 +681,27 @@ impl DuoWc {
             )
             .map_err(|err| anyhow::anyhow!("failed to insert a trusted client: {err}"))?;
         tracing::info!(client = ?client.id(), "trusted Wayland client made");
+        Ok(theirs)
+    }
+
+    /// A new trusted Wayland client that may hold the seat's input method
+    /// (`input_method` reserves that global for it): the session's real IME
+    /// (fcitx5). From the trust factory and `trusted_socket` only.
+    pub fn im_wayland_client(&mut self) -> anyhow::Result<std::os::unix::net::UnixStream> {
+        let (ours, theirs) = std::os::unix::net::UnixStream::pair()?;
+        let client = self
+            .display_handle
+            .insert_client(
+                ours,
+                std::sync::Arc::new(ClientState {
+                    trusted: true,
+                    input_method: true,
+                    connected: Some(Instant::now()),
+                    ..Default::default()
+                }),
+            )
+            .map_err(|err| anyhow::anyhow!("failed to insert an input-method client: {err}"))?;
+        tracing::info!(client = ?client.id(), "input-method Wayland client made");
         Ok(theirs)
     }
 
@@ -3321,6 +3347,7 @@ impl DuoWc {
             active_output: self.active_output().map(|o| o.name()),
             keyboard_output: self.keyboard_output().map(|o| o.name()),
             osk_away: self.osk_put_away(),
+            osk_wanted: self.osk_wanted(),
             osk_output: if self.taskview.open { None } else { self.osk_output().map(|o| o.name()) },
             overview: self.taskview.open,
             overview_cards: self.overview_labels(),

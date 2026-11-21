@@ -47,6 +47,10 @@ class VoiceStatus:
         # input context CurrentInputMethod reports "", so the cycle and
         # the label fall back to this.
         self.asking = None
+        # The last poll had no focused input context: SetCurrentIM reaches
+        # only a focused one, so a request made then is re-asked when the
+        # first context appears.
+        self.no_ic = True
         self.state = ""
         self.reason = ""
         self.mic = True
@@ -204,10 +208,18 @@ class VoiceStatus:
             # fcitx5 itself unreachable: the strip must say so, not go blank.
             im = ""
             self.fcitx_ok = False
+        was_no_ic = self.no_ic
+        self.no_ic = self.fcitx_ok and not im
         if not im and self.fcitx_ok and self.asking is not None:
             # No focused input context: fcitx5 reports "", the IM the
             # strip last asked for is the best known state.
             self._report(self.asking[0], self.asking[1], self.live)
+            return
+        if im and was_no_ic and self.asking is not None and im != self.asking[0]:
+            # A context just focused on another IM while the request
+            # stood: ask again — SetCurrentIM applies to the focused
+            # context, so the request made with none up never landed.
+            self._set_im(self.asking[0], self.asking[1])
             return
         if im:
             self.asking = (im, "")
@@ -241,14 +253,20 @@ class VoiceStatus:
     # -- the strip's IME button -------------------------------------------------------
 
     def cycle_im(self):
-        """One tap on the strip's input-method cell: English keyboard ->
-        WowType 中 -> WowType EN -> English keyboard (voicemodel.next_im)."""
+        """One tap on the strip's input-method cell (or the layout key):
+        English keyboard -> WowType 中 -> WowType EN -> English keyboard
+        (voicemodel.next_im)."""
         self._bus()
         if self.bus is None:
             self.fcitx_ok = False
             self._report(self.im, self.mode, self.live)
             return
         im, mode = voicemodel.next_im(self.im, self.mode)
+        self._set_im(im, mode)
+
+    def _set_im(self, im, mode):
+        """Ask fcitx5 for `im` (and WowType for `mode`): the tap's request,
+        or the same request delivered late to a just-focused context."""
         self.asking = (im, mode)
         self.bus.call(
             FCITX_NAME,

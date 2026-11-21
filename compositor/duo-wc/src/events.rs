@@ -160,6 +160,10 @@ pub struct Snapshot {
     /// The on-screen keyboard is up for the app but put away by a tap beside
     /// its text field (crate::oskleave): the bar's button brings it back.
     pub osk_away: bool,
+    /// A focused, enabled text field asks for the on-screen keyboard (what
+    /// the input method's `activate` said; with `input_method` set the
+    /// shell drives the OSK's SetVisible on this, crate::textspy).
+    pub osk_wanted: bool,
     /// The task overview is open (on every lit panel).
     pub overview: bool,
     /// Its cards' label bands, while it is open.
@@ -229,7 +233,7 @@ pub fn changes(old: &Snapshot, new: &Snapshot) -> Vec<&'static str> {
     if old.keyboard_output != new.keyboard_output {
         changed.push("keyboard");
     }
-    if old.osk_output != new.osk_output {
+    if old.osk_output != new.osk_output || old.osk_wanted != new.osk_wanted {
         changed.push("osk");
     }
     if old.overview != new.overview || old.overview_cards != new.overview_cards {
@@ -298,6 +302,7 @@ mod tests {
             keyboard_output: Some("DSI-1".into()),
             osk_output: None,
             osk_away: false,
+            osk_wanted: false,
             overview: false,
             overview_cards: Vec::new(),
             locked: false,

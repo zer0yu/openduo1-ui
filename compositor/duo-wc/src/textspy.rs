@@ -192,6 +192,14 @@ impl DuoWc {
         self.osk_away.away.is_some() || self.osk_start.held.is_some()
     }
 
+    /// A text field with the focus is enabled: the on-screen keyboard is
+    /// wanted. This is what the input method's `activate` told it while
+    /// it owned the OSK; with `input_method` set the OSK sees no input
+    /// method, so the shell drives its `SetVisible` on this instead.
+    pub fn osk_wanted(&self) -> bool {
+        self.keyboard_focus_client().is_some_and(|c| self.textspy.enabled_of(&c).is_some())
+    }
+
     /// The client with the keyboard focus (its text input is the one the
     /// input method serves).
     fn keyboard_focus_client(&self) -> Option<ClientId> {

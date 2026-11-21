@@ -77,14 +77,15 @@ class LaptopKeys(Gtk.Window):
             surface.set_input_region(cairo.Region())
 
     def show_labels(self, state, strip=("", "")):
-        sig = (laptopmodel.signature(state), strip)
+        lang = strip[2] if len(strip) > 2 else ""
+        sig = (laptopmodel.signature(state, lang), strip)
         if sig == self.shown and self.get_visible():
             return
         self.shown = sig
         self.labels = (
-            laptopmodel.labels(state)
+            laptopmodel.labels(state, lang)
             + laptopmodel.menu_labels(state)
-            + laptopmodel.strip_labels(state, *strip)
+            + laptopmodel.strip_labels(state, *strip[:2])
         )
         # The voice key cap shares the strip dot's live state.
         if len(strip) > 1 and strip[1] in ("listening", "error"):

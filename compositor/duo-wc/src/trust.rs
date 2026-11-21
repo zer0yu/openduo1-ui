@@ -349,6 +349,9 @@ pub fn recv_packet(socket: &impl AsRawFd) -> std::io::Result<Option<Vec<u8>>> {
 pub enum FactoryAsk {
     /// A trusted Wayland connection (for WAYLAND_SOCKET).
     Wayland,
+    /// A trusted Wayland connection that may hold the seat's input method
+    /// (while `input_method` reserves that global for one client).
+    InputMethod,
     /// A trusted control connection (the JSON lines protocol).
     Control,
     /// A Wayland connection that may capture the screen, nothing else
@@ -378,11 +381,12 @@ impl FactoryLevel {
     }
 }
 
-/// Parse a factory packet: `wayland`, `control`, `capture` or
-/// `capture-factory` (a trailing newline is fine).
+/// Parse a factory packet: `wayland`, `input-method`, `control`, `capture`
+/// or `capture-factory` (a trailing newline is fine).
 pub fn parse_factory_packet(packet: &[u8]) -> Option<FactoryAsk> {
     match std::str::from_utf8(packet).ok()?.trim() {
         "wayland" => Some(FactoryAsk::Wayland),
+        "input-method" => Some(FactoryAsk::InputMethod),
         "control" => Some(FactoryAsk::Control),
         "capture" => Some(FactoryAsk::Capture),
         "capture-factory" => Some(FactoryAsk::CaptureFactory),

@@ -41,6 +41,16 @@ def button_hides(history, now, panel):
     return bool(visible) and where in (None, panel)
 
 
+def drive(wanted, away, locked, laptop_on):
+    """Whether the shell should hold the on-screen keyboard visible while
+    the seat's input-method object is a real IME's (duo-wc `input_method`,
+    DUO_WC_FEATURES "fcitx-im"). No `activate` event reaches the keyboard
+    then, so the compositor's `osk_wanted` (a focused, enabled text field)
+    drives its SetVisible — except when duo-wc put it away (a tap beside
+    the field), the session is locked, or the laptop deck replaced it."""
+    return bool(wanted) and not away and not locked and not laptop_on
+
+
 def button_lit(visible, away, osk_output, panel, laptop_on):
     """Whether the keyboard button on `panel` is lit: the keyboard says
     `visible` and duo-wc shows it there (`osk_output`; None while the task

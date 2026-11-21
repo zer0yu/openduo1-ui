@@ -960,11 +960,14 @@ fn request_name(line: &[u8]) -> String {
 fn trusted_socket(state: &mut DuoWc, kind: &str) -> Result<OwnedFd> {
     match kind {
         "wayland" => Ok(OwnedFd::from(state.trusted_wayland_client()?)),
+        "input-method" => Ok(OwnedFd::from(state.im_wayland_client()?)),
         "factory" => factory(&state.loop_handle, crate::trust::FactoryLevel::Full),
         "capture" => Ok(OwnedFd::from(state.capture_wayland_client()?)),
         "capture-factory" => factory(&state.loop_handle, crate::trust::FactoryLevel::Capture),
         other => {
-            anyhow::bail!("trusted_socket kind is wayland, factory, capture or capture-factory, not {other}")
+            anyhow::bail!(
+                "trusted_socket kind is wayland, input-method, factory, capture or capture-factory, not {other}"
+            )
         }
     }
 }
@@ -1003,6 +1006,9 @@ pub fn factory(
                     }
                     Some(crate::trust::FactoryAsk::Wayland) => {
                         state.trusted_wayland_client().map(OwnedFd::from)
+                    }
+                    Some(crate::trust::FactoryAsk::InputMethod) => {
+                        state.im_wayland_client().map(OwnedFd::from)
                     }
                     Some(crate::trust::FactoryAsk::Control) => (|| {
                         let (mine, yours) = UnixStream::pair()?;

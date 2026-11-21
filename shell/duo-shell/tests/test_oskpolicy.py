@@ -4,7 +4,21 @@ import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from duoshell.oskpolicy import History, button_hides, button_lit, mic_affordance, tile  # noqa: E402
+from duoshell.oskpolicy import History, button_hides, button_lit, drive, mic_affordance, tile  # noqa: E402
+
+
+class Drive(unittest.TestCase):
+    def test_a_focused_field_shows(self):
+        self.assertTrue(drive(True, False, False, False))
+
+    def test_no_field_hides(self):
+        self.assertFalse(drive(False, False, False, False))
+        self.assertFalse(drive(None, False, False, False))
+
+    def test_put_away_locked_or_laptop_stay_hidden(self):
+        self.assertFalse(drive(True, True, False, False))
+        self.assertFalse(drive(True, False, True, False))
+        self.assertFalse(drive(True, False, False, True))
 
 
 class Lit(unittest.TestCase):

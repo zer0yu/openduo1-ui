@@ -213,6 +213,10 @@ def exec_trusted(args):
             break
         if flag == "--wayland":
             wayland = "wayland"
+        elif flag == "--wayland-im":
+            # A trusted connection that may hold the seat's input method
+            # (duo-wc's `input_method` reserves that global for it: fcitx5).
+            wayland = "input-method"
         elif flag == "--capture":
             wayland = "capture"
         elif flag == "--keep-trust":
@@ -224,7 +228,7 @@ def exec_trusted(args):
             return 2
     if not args:
         print(
-            "usage: duoctl exec-trusted [--wayland|--capture] [--keep-trust|--keep-capture]"
+            "usage: duoctl exec-trusted [--wayland|--wayland-im|--capture] [--keep-trust|--keep-capture]"
             " -- COMMAND [ARGS...]",
             file=sys.stderr,
         )

@@ -200,6 +200,15 @@ gsettings set org.gnome.desktop.a11y.applications screen-keyboard-enabled true 2
 
 command -v duo-shell >/dev/null &&
     keep duo-shell duoctl exec-trusted --wayland --keep-trust -- duo-shell
+# A real input method (fcitx5, WowType): with duo-wc's `input_method`
+# (DUO_WC_FEATURES "fcitx-im") it alone sees the input-method global, so it
+# must run through the trusted connection, kept up like the shell. `-r`
+# takes the bus name back whenever something (D-Bus activation) started an
+# untrusted one that could not be the input method.
+case " ${DUO_WC_FEATURES:-} " in
+*" fcitx-im "*) command -v fcitx5 >/dev/null &&
+    keep fcitx duoctl exec-trusted --wayland-im -- fcitx5 -r ;;
+esac
 # The on-screen keyboard: phosh-osk-stub (word completion, long-press
 # accents) when this duo-wc offers what it needs, else squeekboard; the osk
 # script next to this one picks (~/.config/duo2/osk overrides it).
