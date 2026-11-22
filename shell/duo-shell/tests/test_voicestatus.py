@@ -40,6 +40,24 @@ class Names(unittest.TestCase):
         self.assertEqual(vs.next_mode(""), "en")
         self.assertEqual(vs.next_mode("??"), "en")
 
+    def test_the_accessory_strip_names_the_mode(self):
+        # The approved bar's left cell: the long mode names, not the
+        # laptop strip's 中/EN halves.
+        self.assertEqual(vs.accessory_mode("wowtype", "zh"), "WowType · 中文")
+        self.assertEqual(vs.accessory_mode("wowtype", "en"), "WowType · EN")
+        self.assertEqual(vs.accessory_mode("wowtype", "??"), "WowType · …")
+        # A field's own IM shows as itself; Mode means nothing to it.
+        self.assertEqual(vs.accessory_mode("keyboard-us", ""), "English")
+        self.assertEqual(vs.accessory_mode("", ""), "…")
+
+    def test_the_accessory_strip_switches_the_mode(self):
+        # The action names the target mode (SetMode, same engine).
+        self.assertEqual(vs.accessory_action("wowtype", "zh"), "切换到 EN")
+        self.assertEqual(vs.accessory_action("wowtype", "en"), "切换到中文")
+        self.assertEqual(vs.accessory_action("wowtype", ""), "切换到 EN")
+        # keyboard-us and friends have no Mode: no button to promise one.
+        self.assertEqual(vs.accessory_action("keyboard-us", ""), "")
+
     def test_a_capture_is_fcitx5s_when_named_so(self):
         self.assertFalse(vs.listening(OUTPUTS))
         fcitx = OUTPUTS + [

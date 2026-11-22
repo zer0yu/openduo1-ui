@@ -3258,6 +3258,15 @@ impl DuoWc {
             .cloned()
     }
 
+    /// The on-screen keyboard's bounds on `output` — its layer surface's
+    /// rectangle there (events' `osk_rect`: the shell's accessory strip
+    /// parks just above it).
+    fn osk_rect(&self, output: &Output) -> Option<[i32; 4]> {
+        let map = layer_map_for_output(output);
+        let layer = map.layers().find(|layer| OSK_NAMESPACES.contains(&layer.namespace())).cloned();
+        layer.and_then(|layer| map.layer_geometry(&layer)).map(|g| [g.loc.x, g.loc.y, g.size.w, g.size.h])
+    }
+
     /// Move on-screen keyboards to the panel of the keyboard focus. The
     /// client is not asked: the layer surface leaves one output and enters the
     /// other, and gets a configure with the new panel's width.
@@ -3350,6 +3359,7 @@ impl DuoWc {
                 }
             })
             .collect();
+        let osk = if self.taskview.open { None } else { self.osk_output() };
         Snapshot {
             pose: self.pose.describe(),
             lit,
@@ -3360,7 +3370,8 @@ impl DuoWc {
             keyboard_output: self.keyboard_output().map(|o| o.name()),
             osk_away: self.osk_put_away(),
             osk_wanted: self.osk_wanted(),
-            osk_output: if self.taskview.open { None } else { self.osk_output().map(|o| o.name()) },
+            osk_output: osk.as_ref().map(|o| o.name()),
+            osk_rect: osk.as_ref().and_then(|o| self.osk_rect(o)),
             overview: self.taskview.open,
             overview_cards: self.overview_labels(),
             locked: self.lock.locked,

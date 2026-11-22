@@ -88,3 +88,21 @@ def mic_affordance(osk_here, laptop_on, voice_state, helper_ok):
     if not helper_ok or voice_state == "error":
         return True, False, False
     return True, True, voice_state == "listening"
+
+
+def accessory(osk_output, panel, osk_rect, out_h, margin_was):
+    """(shown, margin_bottom) for the OSK's accessory strip on `panel`.
+
+    Shown while duo-wc reports the keyboard there (`osk_output`: None
+    while it is hidden, put away or the task overview is open — the
+    strip follows the OSK exactly). `margin_bottom` parks the strip
+    directly above the OSK's measured bounds (`osk_rect`, [x, y, w, h]
+    in the output's logical frame). The frame the rect is missing — the
+    keyboard's remap on a rotation — keeps `margin_was`, the last
+    measured one; no rect ever and the strip stays hidden: never a
+    guessed offset."""
+    if osk_output != panel:
+        return False, 0
+    if osk_rect is not None:
+        return True, max(0, out_h - osk_rect[1])
+    return margin_was is not None, margin_was or 0

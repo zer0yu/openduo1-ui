@@ -34,6 +34,28 @@ def next_mode(mode=""):
     return "zh" if mode == "en" else "en"
 
 
+# The OSK accessory strip's mode cell (accessory.py): the engine's name
+# and the long form of its mode, the approved bar's text.
+ACCESSORY_MODES = {"zh": "中文", "en": "EN"}
+
+
+def accessory_mode(im, mode=""):
+    """The strip's left cell: "WowType · 中文" / "WowType · EN"; the
+    engine's own display name for a field's non-WowType IM."""
+    if im == "wowtype":
+        return "WowType · %s" % ACCESSORY_MODES.get(mode, "…")
+    return im_display(im, mode) or "…"
+
+
+def accessory_action(im, mode=""):
+    """The strip's mode button: the WowType mode a tap switches to
+    (next_mode, SetMode — the engine never changes). Hidden while a
+    field's own IM is not WowType's: Mode means nothing to it."""
+    if im not in ("", "wowtype"):
+        return ""
+    return "切换到中文" if next_mode(mode) == "zh" else "切换到 EN"
+
+
 def listening(outputs):
     """True when any capture stream belongs to fcitx5 (the voice mic)."""
     for out in outputs or []:
@@ -77,6 +99,8 @@ def voice_state(im, is_listening, has_model, wow_up=True, mic=True, fcitx_ok=Tru
 
 
 __all__ = [
+    "accessory_action",
+    "accessory_mode",
     "im_display",
     "listening",
     "mic_present",

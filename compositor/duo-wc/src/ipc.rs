@@ -1151,6 +1151,14 @@ fn dispatch(state: &mut DuoWc, request: Request) -> Result<serde_json::Value> {
                 "active_output": state.active_output().map(|o| o.name()),
                 "keyboard_output": state.keyboard_output().map(|o| o.name()),
                 "osk_output": state.osk_output().map(|o| o.name()),
+                "osk_rect": state.osk_output().and_then(|o| {
+                    let map = smithay::desktop::layer_map_for_output(&o);
+                    let layer = map
+                        .layers()
+                        .find(|l| crate::state::OSK_NAMESPACES.contains(&l.namespace()))
+                        .cloned();
+                    layer.and_then(|l| map.layer_geometry(&l)).map(|g| [g.loc.x, g.loc.y, g.size.w, g.size.h])
+                }),
                 "edge_swipe": state.edge_swipe,
                 "overview": state.taskview.open,
                 "atomic_wake": state.atomic_wake,

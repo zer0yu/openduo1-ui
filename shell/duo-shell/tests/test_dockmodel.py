@@ -164,6 +164,15 @@ class DockShowsTest(unittest.TestCase):
         self.assertEqual(dm.wanted(st, "DSI-2"), "overview")
         self.assertIsNone(dm.wanted(st, "DSI-1"))
 
+    def test_never_where_the_keyboard_is(self):
+        # The keyboard and its accessory strip own the panel's bottom: no
+        # standing dock, no peek — either would cover the strip's buttons.
+        st = {"pose": "dual", "lit": ["DSI-1", "DSI-2"], "home": ["DSI-2"], "osk_output": "DSI-2"}
+        self.assertIsNone(dm.wanted(st, "DSI-2"))
+        self.assertFalse(dm.may_peek(st, "DSI-2"))
+        # The other panel is unaffected.
+        self.assertTrue(dm.may_peek(st, "DSI-1"))
+
     def test_never_over_a_fullscreen_window(self):
         st = {"pose": "span", "lit": ["DSI-1", "DSI-2"], "fullscreen": ["DSI-1", "DSI-2"]}
         self.assertFalse(dm.may_peek(st, "DSI-1"))

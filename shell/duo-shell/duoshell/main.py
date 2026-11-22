@@ -49,6 +49,7 @@ from . import (  # noqa: E402
     voicestatus,
     wc,
 )  # noqa: E402
+from .accessory import AccessoryBar  # noqa: E402
 from .androidstart import AndroidStart  # noqa: E402
 from .bar import StatusBar  # noqa: E402
 from .confirm import ConfirmSheet  # noqa: E402
@@ -81,6 +82,9 @@ class Shell:
     def __init__(self, app):
         self.app = app
         self.bars = {}
+        # The OSK's accessory strips, by panel (accessory.py): shown on the
+        # panel the keyboard is on, parked above its measured bounds.
+        self.accessories = {}
         self.grids = {}
         self.quicks = {}
         self.docks = {}
@@ -110,6 +114,9 @@ class Shell:
             "bluetooth": None,
             "keyboard": False,
             "osk_output": None,
+            "osk_rect": None,
+            "voice_im": "",
+            "voice_mode": "",
             "grid_open_on": None,
             "overview": False,
             "notifications": [],
@@ -327,6 +334,7 @@ class Shell:
                 log("panel gone: %s" % name)
                 self.bars.pop(name).destroy()
                 for table in (
+                    self.accessories,
                     self.grids,
                     self.quicks,
                     self.docks,
@@ -669,6 +677,9 @@ class Shell:
         self.state["voice_state"] = voice.state
         self.state["voice_reason"] = self._voice_reason()
         self.state["mic_ok"] = self.mic.available
+        # The accessory strip's mode cell follows the same watcher.
+        self.state["voice_im"] = voice.im
+        self.state["voice_mode"] = voice.mode
         if not on:
             self.mic.release()
 
@@ -997,6 +1008,7 @@ class Shell:
     def refresh(self):
         for bar in self.bars.values():
             bar.update(self.state)
+        self.sync_accessories()
         for taskbar in self.taskbars.values():
             if taskbar.get_visible():
                 taskbar.update(self.state)
@@ -1082,6 +1094,40 @@ class Shell:
             except (OSError, RuntimeError, ValueError) as e:
                 log("focus_output %s: %s" % (connector, e))
         self.keyboard.set_visible(not hide)
+
+    def hide_keyboard(self):
+        """The accessory strip's hide button: the OSK down, the way the
+        bar's keyboard button hides it (squeekboard's own Visible)."""
+        self.keyboard.set_visible(False)
+
+    def toggle_im(self):
+        """The accessory strip's mode button: WowType's other mode, the
+        shared controller's SetMode — the engine never changes."""
+        self._voice().cycle_im()
+
+    # -- the OSK's accessory strip (accessory.py) -----------------------------------------
+
+    def accessory_for(self, name):
+        monitor = self.monitor_named(name)
+        if monitor is None:
+            return None
+        surface = self.accessories.get(name)
+        if surface is None:
+            surface = AccessoryBar(self.app, self, monitor)
+            self.accessories[name] = surface
+        return surface
+
+    def sync_accessories(self):
+        """Each panel's accessory strip follows its OSK: made when the
+        keyboard first shows there, reconfigured over its measured
+        bounds, hidden while it is away or the session is locked."""
+        locked = bool((self.wc_state or {}).get("locked"))
+        for name in self.bars:
+            surface = self.accessories.get(name)
+            if surface is None and self.state.get("osk_output") == name:
+                surface = self.accessory_for(name)
+            if surface is not None:
+                surface.update(self.state, locked)
 
     # -- the keyboard layouts (keyboardmodel) -------------------------------------------
 
@@ -1170,6 +1216,8 @@ class Shell:
                 # duo-wc locked by the rules itself (a fold, a blank: it
                 # does not wait for us): duo-lock takes the lock over.
                 self.restore_lock()
+            if "locked" in changed:
+                self.sync_accessories()
             if any(c in changed for c in ("locked", "laptop")):
                 self.drive_osk()
             if "power" in changed or "ambient" in changed:
@@ -1195,7 +1243,8 @@ class Shell:
                         menu.close_menu()
                 self.refresh()
             if any(
-                c in changed for c in ("pose", "power", "overview", "fullscreen", "home", "laptop")
+                c in changed
+                for c in ("pose", "power", "overview", "fullscreen", "home", "laptop", "osk")
             ):
                 self.sync_docks()
             if "laptop" in changed:
@@ -1531,6 +1580,9 @@ class Shell:
 
     def osk_state(self, st):
         self.state["osk_output"] = st.get("osk_output")
+        # The OSK's bounds on its panel ([x, y, w, h]): the accessory
+        # strip parks just above them.
+        self.state["osk_rect"] = st.get("osk_rect")
         # Put away by duo-wc (a tap beside the text field, its oskleave.rs):
         # the keyboard still says visible, but nothing shows; the button
         # brings it back (focus_output) rather than hiding it.

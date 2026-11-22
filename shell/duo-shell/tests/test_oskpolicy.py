@@ -4,7 +4,15 @@ import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from duoshell.oskpolicy import History, button_hides, button_lit, drive, mic_affordance, tile  # noqa: E402
+from duoshell.oskpolicy import (  # noqa: E402
+    History,
+    accessory,
+    button_hides,
+    button_lit,
+    drive,
+    mic_affordance,
+    tile,
+)
 
 
 class Drive(unittest.TestCase):
@@ -115,6 +123,31 @@ class MicAffordance(unittest.TestCase):
 
     def test_no_state_is_just_ready(self):
         self.assertEqual(mic_affordance(True, False, "", True), (True, True, False))
+
+
+class Accessory(unittest.TestCase):
+    """oskpolicy.accessory -> (shown, margin_bottom)."""
+
+    def test_parks_above_the_measured_osk(self):
+        # A 300 px OSK on an 800 px panel: the strip's bottom margin is
+        # the OSK's whole height — its own exclusive zone is on top.
+        self.assertEqual(accessory("DSI-1", "DSI-1", [0, 500, 800, 300], 800, None), (True, 300))
+
+    def test_only_where_the_osk_is(self):
+        self.assertEqual(accessory("DSI-2", "DSI-1", [0, 500, 800, 300], 800, None), (False, 0))
+        self.assertEqual(accessory(None, "DSI-1", [0, 500, 800, 300], 800, None), (False, 0))
+
+    def test_no_rect_measured_no_strip(self):
+        # Never a guessed offset: the first frame the rect is missing,
+        # there is nothing to park on.
+        self.assertEqual(accessory("DSI-1", "DSI-1", None, 800, None), (False, 0))
+
+    def test_a_missing_rect_keeps_the_last_margin(self):
+        # The frame the keyboard remaps on a rotation is not a hide.
+        self.assertEqual(accessory("DSI-1", "DSI-1", None, 800, 300), (True, 300))
+
+    def test_a_negative_gap_clamps(self):
+        self.assertEqual(accessory("DSI-1", "DSI-1", [0, 900, 800, 50], 800, None), (True, 0))
 
 
 if __name__ == "__main__":

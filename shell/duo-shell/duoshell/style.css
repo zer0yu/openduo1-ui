@@ -146,6 +146,59 @@ window.duo-bar {
   opacity: 0.85;
 }
 
+/* -- the OSK's accessory strip (accessory.py): parked above the keyboard ---------- */
+
+window.duo-accessory {
+  background-color: rgba(23, 25, 31, 0.96);
+  border-bottom: 1px solid @sd_outline;
+}
+
+.duo-accessory .mode {
+  font-size: 13px;
+  font-weight: 600;
+  color: @sd_text_dim;
+  padding: 0 4px 0 14px;
+}
+
+.duo-accessory button {
+  min-width: 40px;
+  min-height: 34px;
+  margin: 2px 0;
+  padding: 0;
+  border-radius: 17px;
+  background: none;
+  box-shadow: none;
+  border: none;
+  color: @sd_text;
+}
+
+.duo-accessory button image {
+  -gtk-icon-size: 18px;
+}
+
+.duo-accessory button:active {
+  background-color: rgba(255, 255, 255, 0.16);
+}
+
+/* The mode switch: an accent pill — the one action the strip sells. */
+.duo-accessory button.mode-action {
+  padding: 0 14px;
+  background-color: alpha(@sd_accent, 0.25);
+  color: @sd_accent_bright;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.duo-accessory button.mode-action:active {
+  background-color: alpha(@sd_accent, 0.45);
+}
+
+/* The OSK's microphone while it captures: red, like the deck's dot. */
+.duo-accessory button.mic.on {
+  background-color: alpha(@sd_danger, 0.30);
+  color: @sd_danger;
+}
+
 /* -- quick menu ------------------------------------------------------------------ */
 
 window.duo-quick {

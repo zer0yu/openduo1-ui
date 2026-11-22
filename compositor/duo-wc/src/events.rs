@@ -157,6 +157,10 @@ pub struct Snapshot {
     pub keyboard_output: Option<String>,
     /// The panel the on-screen keyboard is shown on, while it is.
     pub osk_output: Option<String>,
+    /// Its bounds on that output ([x, y, w, h], the output's logical
+    /// frame): the shell's accessory strip parks just above it — a real
+    /// measured rect, never a guessed offset.
+    pub osk_rect: Option<[i32; 4]>,
     /// The on-screen keyboard is up for the app but put away by a tap beside
     /// its text field (crate::oskleave): the bar's button brings it back.
     pub osk_away: bool,
@@ -233,7 +237,7 @@ pub fn changes(old: &Snapshot, new: &Snapshot) -> Vec<&'static str> {
     if old.keyboard_output != new.keyboard_output {
         changed.push("keyboard");
     }
-    if old.osk_output != new.osk_output || old.osk_wanted != new.osk_wanted {
+    if old.osk_output != new.osk_output || old.osk_wanted != new.osk_wanted || old.osk_rect != new.osk_rect {
         changed.push("osk");
     }
     if old.overview != new.overview || old.overview_cards != new.overview_cards {
@@ -301,6 +305,7 @@ mod tests {
             active_output: Some("DSI-1".into()),
             keyboard_output: Some("DSI-1".into()),
             osk_output: None,
+            osk_rect: None,
             osk_away: false,
             osk_wanted: false,
             overview: false,

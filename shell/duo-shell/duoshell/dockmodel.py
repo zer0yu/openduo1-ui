@@ -196,6 +196,8 @@ def wanted(state, output):
         return None
     if is_laptop_keys(state, output) or _mirrors(state, output):
         return None  # duo-wc draws its keys there / the phone's panels there
+    if output == state.get("osk_output"):
+        return None  # the on-screen keyboard and its accessory strip are there
     if is_desk(state, output):
         if state.get("locked") or output in (state.get("fullscreen") or []):
             return None
@@ -209,12 +211,15 @@ def wanted(state, output):
 
 def may_peek(state, output):
     """Whether a short swipe may show the dock on a panel: lit, and no
-    fullscreen window (a video) in front there; then the dock never shows."""
+    fullscreen window (a video) in front there; then the dock never shows.
+    Not where the keyboard is either — a peek would land on the accessory
+    strip and the OSK's own keys."""
     state = state or {}
     if (
         output not in (state.get("lit") or [])
         or is_laptop_keys(state, output)
         or _mirrors(state, output)
+        or output == state.get("osk_output")
     ):
         return False
     return output not in (state.get("fullscreen") or [])
