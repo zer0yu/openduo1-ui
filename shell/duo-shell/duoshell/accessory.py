@@ -87,10 +87,13 @@ class AccessoryBar(Gtk.Window):
         center.set_valign(Gtk.Align.CENTER)
         center.append(self.action)
 
-        right = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
+        # The mic and the hide arrow are the two easy taps to confuse:
+        # a real gap between their targets, not two flush 40px buttons.
+        right = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=16)
         right.set_valign(Gtk.Align.CENTER)
         right.append(self.mic)
         right.append(self.hide_button)
+        self.hide_button.set_margin_end(4)
 
         strip = Gtk.CenterBox()
         strip.set_start_widget(left)
