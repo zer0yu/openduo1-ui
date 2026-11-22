@@ -542,6 +542,56 @@ impl crate::keymapsync::KeymapSyncHandler for DuoWc {
     fn keymap_sync(&mut self) -> &mut crate::keymapsync::KeymapSync {
         &mut self.keymap_sync
     }
+
+    fn vk_key_to_seat(&mut self, client: &Client, key: u32, pressed: bool, time: u32) -> bool {
+        // The input method re-sends the keys its engine leaves unused —
+        // English mode's direct letters — through a virtual keyboard of
+        // its own. Those are the focused app's text: back through the
+        // seat they would reach the input method's keyboard grab again
+        // and stop there. Smithay's own handling hands them to the
+        // focused wl_keyboard.
+        if client.get_data::<ClientState>().is_some_and(|data| data.input_method) {
+            return false;
+        }
+        debug!(key, pressed, "on-screen key");
+        crate::input::key_input(
+            self,
+            smithay::input::keyboard::Keycode::new(key + crate::input::XKB_OFFSET),
+            if pressed {
+                smithay::backend::input::KeyState::Pressed
+            } else {
+                smithay::backend::input::KeyState::Released
+            },
+            time,
+        );
+        true
+    }
+
+    fn vk_mods_to_seat(&mut self, client: &Client, depressed: u32, latched: u32, locked: u32) -> bool {
+        if client.get_data::<ClientState>().is_some_and(|data| data.input_method) {
+            return false;
+        }
+        debug!(depressed, latched, locked, "on-screen modifiers");
+        // A held bit is a key held on the seat, a changed lock bit a
+        // press+release; no timestamp to take (the request has none).
+        let mut keys = Vec::new();
+        self.keymap_sync
+            .vk_mods
+            .edges(depressed | latched, locked, |code, pressed| keys.push((code, pressed)));
+        for (code, pressed) in keys {
+            crate::input::key_input(
+                self,
+                smithay::input::keyboard::Keycode::new(code + crate::input::XKB_OFFSET),
+                if pressed {
+                    smithay::backend::input::KeyState::Pressed
+                } else {
+                    smithay::backend::input::KeyState::Released
+                },
+                0,
+            );
+        }
+        true
+    }
 }
 
 /// xdg-foreign (v2): an app exports its window as a handle, another client

@@ -1,34 +1,33 @@
 //! The keymap behind an on-screen keyboard's keys, for every app.
 //!
-//! phosh-osk-stub types Return, Tab, the arrows and Escape through
-//! zwp_virtual_keyboard_v1 with a keymap of its own (letters go through the
-//! input method). Smithay (ff5fa7d) keeps one "active" keymap per seat: a
-//! virtual keyboard's key makes its keymap active and sends it to every
-//! wl_keyboard known THEN, once (`KeyboardHandle::send_keymap` only sends
-//! when the active keymap's id changes). A wl_keyboard bound later gets the
-//! SEAT's keymap (`new_kbd`) while the virtual keyboard's stays active, so
-//! the next virtual key reaches it with no keymap first, and the key code
-//! means something else in the seat's keymap: Pipeline got key 171 and saw
-//! no Enter (found with WAYLAND_DEBUG, 2026-11-12). Every app started after
-//! the on-screen keyboard's first such key was broken for those keys until
-//! duo-wc restarted.
+//! A virtual keyboard's keys and modifiers go into the seat like a
+//! hardware keyboard's ([`virtual_keyboard_request`] → `vk_key_to_seat`,
+//! `vk_mods_to_seat`): the input method's keyboard grab sits on that path,
+//! so the session's IME (fcitx5) sees an on-screen tap as a real key —
+//! pinyin preedit, candidates and commit work through the OSK. Smithay's
+//! own dispatch would send the key straight to the focused wl_keyboard's
+//! owner and the IME would never see it.
 //!
-//! **The fix**, with Smithay's public API: a wl_keyboard bound after a
-//! virtual key ([`KeymapSync`]) makes the seat's keymap active again
+//! One class of virtual keyboard takes Smithay's path instead: the input
+//! method's own. It re-sends the keys its engine leaves unused (English
+//! mode's direct letters) through a virtual keyboard so they land on the
+//! focused wl_keyboard; sent into the seat they would reach its grab
+//! again and be lost. The trait's `client` tells that keyboard apart.
+//!
+//! The remaining job: Smithay (ff5fa7d) keeps one "active" keymap per
+//! seat and sends it to a wl_keyboard when it is BOUND; if a virtual
+//! keyboard's keymap was ever sent (it is not, while keys take the seat
+//! path — but a client speaking the protocol's direct delivery would hit
+//! the old bug), a keyboard bound later got the seat's keymap and read
+//! the next virtual key wrongly. A wl_keyboard bound after a virtual key
+//! ([`KeymapSync`]) makes the seat's keymap active again
 //! (`set_xkb_config` with duo-wc's own config, [`seat_xkb_config`]: the
 //! same keymap; it differs from the active one, so Smithay sends it to
-//! every keyboard), and the virtual keyboard's next key sends ITS keymap to
-//! every keyboard, the new one included. The hook is the bind itself
-//! (`wl_seat.get_keyboard`, [`seat_request`]), so a client that binds its
-//! keyboard late is covered too. Once per bound keyboard, and only if a
-//! virtual key came since the seat's keymap was last active (a key of a
-//! real keyboard forwarded to a client makes it active by itself): no
-//! keymap storm on focus changes. A key held on a hardware keyboard stays
-//! held (Smithay replays the pressed keys into the new state); a Caps or
-//! Num Lock it had locked is reset in that one case.
-//!
-//! Upstream: `new_kbd` should send the ACTIVE keymap (or reset the active
-//! id), not the seat's.
+//! every keyboard). The hook is the bind itself (`wl_seat.get_keyboard`,
+//! [`seat_request`]), so a client that binds its keyboard late is covered
+//! too. Once per bound keyboard, and only if a virtual key came since the
+//! seat's keymap was last active (a key of a real keyboard forwarded to a
+//! client makes it active by itself): no keymap storm on focus changes.
 
 use smithay::input::keyboard::XkbConfig;
 use smithay::input::{Seat, SeatHandler, SeatState};
@@ -99,15 +98,65 @@ pub struct KeymapSync {
     /// A virtual keyboard sent a key or modifiers since the seat's keymap
     /// was last made active.
     virtual_active: bool,
+    /// What the seat knows of a virtual keyboard's modifiers.
+    pub vk_mods: VkMods,
     /// Never act (a test's "before").
     off: bool,
+}
+
+/// The modifier keys a virtual keyboard's mask means on the seat (the xkb
+/// modifier order every generated keymap follows: Shift, Lock, Control,
+/// Mod1..Mod5): a held bit (depressed or latched) becomes a key press, a
+/// changed lock bit a press+release (it toggles). Evdev codes.
+const VK_HELD_KEYS: [(u32, u32); 5] = [
+    (1 << 0, 42),  // Shift → KEY_LEFTSHIFT
+    (1 << 2, 29),  // Control → KEY_LEFTCTRL
+    (1 << 3, 56),  // Mod1 (Alt) → KEY_LEFTALT
+    (1 << 6, 125), // Mod4 (Super) → KEY_LEFTMETA
+    (1 << 7, 100), // Mod5 (AltGr) → KEY_RIGHTALT
+];
+const VK_LOCK_KEYS: [(u32, u32); 2] = [
+    (1 << 1, 58), // Lock (Caps) → KEY_CAPSLOCK
+    (1 << 4, 69), // Mod2 (Num Lock) → KEY_NUMLOCK
+];
+
+/// What the seat knows of a virtual keyboard's modifiers: its last mask
+/// as pressed keys (`held`) and toggle positions (`locked`), kept so the
+/// next mask arrives as edges ([`VkMods::edges`]).
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct VkMods {
+    held: u32,
+    locked: u32,
+}
+
+impl VkMods {
+    /// The seat key events a virtual keyboard's new modifier mask stands
+    /// for, against the last one: `emit(evdev_code, pressed)` per edge
+    /// (a lock bit's edge emits press then release).
+    pub fn edges(&mut self, held: u32, locked: u32, mut emit: impl FnMut(u32, bool)) {
+        for (bit, key) in VK_HELD_KEYS {
+            match (self.held & bit != 0, held & bit != 0) {
+                (false, true) => emit(key, true),
+                (true, false) => emit(key, false),
+                _ => {}
+            }
+        }
+        for (bit, key) in VK_LOCK_KEYS {
+            if (self.locked & bit != 0) != (locked & bit != 0) {
+                emit(key, true);
+                emit(key, false);
+            }
+        }
+        self.held = held;
+        self.locked = locked;
+    }
 }
 
 impl KeymapSync {
     /// Does nothing (to show what happens without it).
     #[cfg(test)]
     pub fn off() -> Self {
-        KeymapSync { virtual_active: false, off: true }
+        KeymapSync { virtual_active: false, vk_mods: VkMods::default(), off: true }
     }
 
     /// A virtual keyboard sent a key or its modifiers: its keymap is the
@@ -133,6 +182,23 @@ impl KeymapSync {
 pub trait KeymapSyncHandler: SeatHandler + Sized + 'static {
     /// Its [`KeymapSync`].
     fn keymap_sync(&mut self) -> &mut KeymapSync;
+
+    /// A virtual keyboard's `key` went into the seat (evdev code): true
+    /// when the compositor took it (the seat input path saw to it, the
+    /// protocol's straight-to-the-focused-keyboard delivery is skipped);
+    /// false leaves Smithay's own handling to it. `client` owns the
+    /// virtual keyboard: an input method's own keyboard re-sends the keys
+    /// its engine leaves unused (an English mode's direct letters) — those
+    /// belong to the focused wl_keyboard, not back into its grab.
+    fn vk_key_to_seat(&mut self, _client: &Client, _key: u32, _pressed: bool, _time: u32) -> bool {
+        false
+    }
+
+    /// A virtual keyboard's `modifiers` mask went into the seat: same
+    /// contract as [`Self::vk_key_to_seat`].
+    fn vk_mods_to_seat(&mut self, _client: &Client, _depressed: u32, _latched: u32, _locked: u32) -> bool {
+        false
+    }
 }
 
 /// `wl_seat` requests: Smithay's handling, then, for `get_keyboard`, the
@@ -175,8 +241,12 @@ pub fn seat_request<D>(
     }
 }
 
-/// `zwp_virtual_keyboard_v1` requests: Smithay's handling; a key or
-/// modifiers makes the virtual keyboard's keymap the active one.
+/// `zwp_virtual_keyboard_v1` requests: a key or modifier change goes into
+/// the seat (`KeymapSyncHandler::vk_key_to_seat`, `vk_mods_to_seat`) when
+/// the compositor's takes it — an input method on the seat sees it, which
+/// the protocol's straight-to-the-focused-wl_keyboard delivery would not
+/// allow — and anything else is Smithay's own handling; a key or
+/// modifiers then makes the virtual keyboard's keymap the active one.
 pub fn virtual_keyboard_request<D>(
     state: &mut D,
     client: &Client,
@@ -190,6 +260,18 @@ pub fn virtual_keyboard_request<D>(
     D: Dispatch<ZwpVirtualKeyboardV1, VirtualKeyboardUserData<D>>,
     <D as SeatHandler>::KeyboardFocus: WaylandFocus,
 {
+    let routed = match &request {
+        zwp_virtual_keyboard_v1::Request::Key { time, key, state: key_state } => {
+            state.vk_key_to_seat(client, *key, *key_state == 1, *time)
+        }
+        zwp_virtual_keyboard_v1::Request::Modifiers { mods_depressed, mods_latched, mods_locked, .. } => {
+            state.vk_mods_to_seat(client, *mods_depressed, *mods_latched, *mods_locked)
+        }
+        _ => false,
+    };
+    if routed {
+        return;
+    }
     let typed = matches!(
         request,
         zwp_virtual_keyboard_v1::Request::Key { .. } | zwp_virtual_keyboard_v1::Request::Modifiers { .. }

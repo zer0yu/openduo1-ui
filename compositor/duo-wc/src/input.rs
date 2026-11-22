@@ -99,7 +99,7 @@ const KEY_MUTE: u32 = 113;
 const KEY_VOLUMEDOWN: u32 = 114;
 const KEY_VOLUMEUP: u32 = 115;
 /// xkb keycodes are evdev codes plus 8.
-const XKB_OFFSET: u32 = 8;
+pub(crate) const XKB_OFFSET: u32 = 8;
 
 /// Open libinput on the session's seat.
 pub fn init(session: &LibSeatSession, seat_name: &str) -> Result<TimedInput> {
