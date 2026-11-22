@@ -266,6 +266,7 @@ class StatusBar(Gtk.Window):
             laptop_on,
             st.get("voice_state", ""),
             st.get("mic_ok", False),
+            st.get("voice_im", ""),
         )
         self.mic.set_visible(mic_shown)
         self.mic.set_sensitive(mic_ok)

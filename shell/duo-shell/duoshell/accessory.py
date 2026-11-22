@@ -147,6 +147,7 @@ class AccessoryBar(Gtk.Window):
             laptopmodel.summary(self.shell.wc_state) is not None,
             st.get("voice_state", ""),
             st.get("mic_ok", False),
+            st.get("voice_im", ""),
         )
         self.mic.set_sensitive(mic_ok)
         if mic_lit:

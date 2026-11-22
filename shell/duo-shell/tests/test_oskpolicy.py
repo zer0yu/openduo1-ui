@@ -11,6 +11,8 @@ from duoshell.oskpolicy import (  # noqa: E402
     button_lit,
     drive,
     mic_affordance,
+    mic_presses,
+    mic_releases,
     tile,
 )
 
@@ -123,6 +125,49 @@ class MicAffordance(unittest.TestCase):
 
     def test_no_state_is_just_ready(self):
         self.assertEqual(mic_affordance(True, False, "", True), (True, True, False))
+
+    def test_a_secure_fields_im_greys_it(self):
+        # A password field's keyboard-* cannot capture: no dead button.
+        self.assertEqual(mic_affordance(True, False, "", True, "keyboard-us"), (True, False, False))
+
+    def test_wowtype_and_no_im_stay_sensitive(self):
+        # No IC reported yet is not a secure field (the affordance would
+        # flicker at startup).
+        self.assertEqual(mic_affordance(True, False, "", True, "wowtype"), (True, True, False))
+        self.assertEqual(mic_affordance(True, False, "", True, ""), (True, True, False))
+
+
+class MicRelease(unittest.TestCase):
+    """oskpolicy.mic_releases: when the held helper key lets go."""
+
+    def test_a_hidden_osk_releases(self):
+        self.assertTrue(mic_releases(False, False, False))
+
+    def test_laptop_mode_releases_the_osk_hold(self):
+        # The watcher stays on for the deck's strip, but duo-vk-mic's
+        # hold is the OSK's — the deck dictates through its real Alt_R.
+        self.assertTrue(mic_releases(True, True, False))
+
+    def test_the_lock_screen_releases(self):
+        self.assertTrue(mic_releases(True, False, True))
+        self.assertTrue(mic_releases(True, True, True))
+
+    def test_a_visible_osk_keeps_the_hold(self):
+        self.assertFalse(mic_releases(True, False, False))
+
+
+class MicPress(unittest.TestCase):
+    """oskpolicy.mic_presses: which IM a mic tap may hold Alt_R for."""
+
+    def test_wowtype_presses(self):
+        self.assertTrue(mic_presses("wowtype"))
+
+    def test_a_secure_fields_im_does_not(self):
+        # fcitx5 keeps IMs out of password fields; Alt_R there is dead.
+        self.assertFalse(mic_presses("keyboard-us"))
+
+    def test_no_im_does_not(self):
+        self.assertFalse(mic_presses(""))
 
 
 class Accessory(unittest.TestCase):

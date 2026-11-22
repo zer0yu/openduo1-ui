@@ -669,9 +669,8 @@ class Shell:
         the held helper key lets go too."""
         keyboard = getattr(self, "keyboard", None)
         osk_up = keyboard is not None and bool(keyboard.visible)
-        on = laptopmodel.keys_panel(self.wc_state) is not None or (
-            osk_up and laptopmodel.summary(self.wc_state) is None
-        )
+        laptop_on = laptopmodel.summary(self.wc_state) is not None
+        on = laptopmodel.keys_panel(self.wc_state) is not None or (osk_up and not laptop_on)
         voice = self._voice()
         voice.set_enabled(on)
         self.state["voice_state"] = voice.state
@@ -680,7 +679,10 @@ class Shell:
         # The accessory strip's mode cell follows the same watcher.
         self.state["voice_im"] = voice.im
         self.state["voice_mode"] = voice.mode
-        if not on:
+        # The held helper key lets go when the watcher stops, and also
+        # when laptop mode or the lock screen replaces the OSK it came
+        # from (oskpolicy.mic_releases).
+        if oskpolicy.mic_releases(on, laptop_on, bool((self.wc_state or {}).get("locked"))):
             self.mic.release()
 
     def sync_laptop(self):
@@ -712,7 +714,7 @@ class Shell:
             return
         if voice.state == "listening":
             self.mic.release()
-        else:
+        elif oskpolicy.mic_presses(voice.im):
             self.mic.press()
 
     # -- a desk: an external display, laptop mode's desk panel (deskmodel) -------------

@@ -72,7 +72,7 @@ def tile(laptop_on, visible):
     return True, "Shown" if visible else "Hidden"
 
 
-def mic_affordance(osk_here, laptop_on, voice_state, helper_ok):
+def mic_affordance(osk_here, laptop_on, voice_state, helper_ok, im="wowtype"):
     """(visible, sensitive, lit) for the bar's microphone button — the
     mobile OSK's and companion keyboard's entry to the same WowType path
     as the deck's Right Alt (spec 44.6; phosh-osk-stub carries no custom
@@ -80,14 +80,34 @@ def mic_affordance(osk_here, laptop_on, voice_state, helper_ok):
 
     It shows only where the OSK/companion keyboard is — outside laptop
     mode (the deck's own voice key and strip dot cover it there). An
-    error (the voice path is broken) or a helper that never spawned
+    error (the voice path is broken), a helper that never spawned, or a
+    focused field whose IM is not WowType (a password field's keyboard-*)
     greys it instead of offering a dead button; an active capture lights
-    it."""
+    it. `im` defaults to WowType so callers without the field's IM keep
+    the old behavior."""
     if laptop_on or not osk_here:
         return False, False, False
-    if not helper_ok or voice_state == "error":
+    if not helper_ok or voice_state == "error" or (im not in ("", "wowtype")):
         return True, False, False
     return True, True, voice_state == "listening"
+
+
+def mic_releases(on, laptop_on, locked):
+    """Whether the held helper key (duo-vk-mic's Alt_R) lets go.
+
+    The hold only ever comes from an OSK surface — the deck's dictation
+    is its real Alt_R key — so it ends when the watcher stops (`on`
+    False: the OSK hid), and also when laptop mode or the lock screen
+    replaces that OSK: `on` keeps watching for the deck's strip there,
+    but the hold is over."""
+    return (not on) or laptop_on or locked
+
+
+def mic_presses(im):
+    """Whether a mic-button tap may hold Alt_R: only while the focused
+    field's IM is WowType. A password field's keyboard-* could never
+    capture it — a press there would hold a dead key."""
+    return im == "wowtype"
 
 
 def accessory(osk_output, panel, osk_rect, out_h, margin_was):
