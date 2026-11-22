@@ -273,6 +273,7 @@ pub fn run(options: cli::Options) -> Result<()> {
         }),
         activation_state: XdgActivationState::new::<DuoWc>(&display_handle),
         keymap_sync: Default::default(),
+        vk_held: Default::default(),
         xdg_foreign_state: smithay::wayland::xdg_foreign::XdgForeignState::new::<DuoWc>(&display_handle),
         foreign_toplevels: ForeignToplevelListState::new_with_filter::<DuoWc>(&display_handle, |client| {
             ClientState::may_bind(client, trust::Guarded::ForeignToplevels)

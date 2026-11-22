@@ -25,6 +25,7 @@ use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 use smithay::reexports::calloop::{LoopHandle, RegistrationToken};
 use smithay::reexports::wayland_protocols::xdg::decoration::zv1::server::zxdg_toplevel_decoration_v1::Mode as DecorationMode;
 use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel;
+use smithay::reexports::wayland_protocols_misc::zwp_virtual_keyboard_v1::server::zwp_virtual_keyboard_v1::ZwpVirtualKeyboardV1;
 use smithay::reexports::wayland_server::protocol::{wl_output::WlOutput, wl_seat, wl_surface::WlSurface};
 use smithay::reexports::wayland_server::{Client, DisplayHandle, Resource as _};
 use smithay::utils::{Logical, Point, Rectangle, Serial, Transform};
@@ -501,6 +502,9 @@ pub struct DuoWc {
     /// Whether an on-screen keyboard's keymap may be the active one
     /// ([`crate::keymapsync`]).
     pub keymap_sync: crate::keymapsync::KeymapSync,
+    /// What each virtual-keyboard client pressed into the seat: its keys
+    /// let go if it dies mid-hold ([`crate::keymapsync::VkHeld`]).
+    pub vk_held: crate::keymapsync::VkHeld,
     /// xdg-foreign (v2): a window named by a handle across clients; the
     /// portal's file chooser becomes the dialog of the app that asked
     /// ([`crate::dialog`]).

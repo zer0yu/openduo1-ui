@@ -34,6 +34,7 @@ use smithay::input::{Seat, SeatHandler, SeatState};
 use smithay::reexports::wayland_protocols_misc::zwp_virtual_keyboard_v1::server::zwp_virtual_keyboard_v1::{
     self, ZwpVirtualKeyboardV1,
 };
+use smithay::reexports::wayland_server::backend::ClientId;
 use smithay::reexports::wayland_server::protocol::wl_keyboard::WlKeyboard;
 use smithay::reexports::wayland_server::protocol::wl_pointer::WlPointer;
 use smithay::reexports::wayland_server::protocol::wl_seat::{self, WlSeat};
@@ -150,6 +151,73 @@ impl VkMods {
         self.held = held;
         self.locked = locked;
     }
+
+    /// Set the mask outright, no edges: a virtual-keyboard client died
+    /// mid-hold, its pressed keys left the seat with it, and the shared
+    /// mask is re-summed from the survivors ([`VkHeld::died`]).
+    pub fn reset(&mut self, held: u32, locked: u32) {
+        self.held = held;
+        self.locked = locked;
+    }
+}
+
+/// What each virtual keyboard pressed into the seat (evdev codes), kept
+/// so a keyboard whose client dies mid-hold lets its keys go: a dead
+/// client sends no `key`/`modifiers` release — without this the seat
+/// keeps the key down forever (a stuck Alt_R). Keyed by the keyboard
+/// object's own id: a dead client's id is not the live one's any more,
+/// but the resource's object id survives into `destroyed`.
+#[derive(Debug)]
+pub struct VkHeld<K = smithay::reexports::wayland_server::backend::ObjectId> {
+    /// Each keyboard's pressed `key`-request codes.
+    keys: std::collections::HashMap<K, std::collections::HashSet<u32>>,
+    /// Each keyboard's last modifier mask, so `vk_mods` can be re-summed
+    /// when one of them dies.
+    mods: std::collections::HashMap<K, (u32, u32)>,
+}
+
+impl<K: Eq + std::hash::Hash + Clone> Default for VkHeld<K> {
+    fn default() -> Self {
+        Self { keys: Default::default(), mods: Default::default() }
+    }
+}
+
+impl<K: Eq + std::hash::Hash + Clone> VkHeld<K> {
+    /// `keyboard`'s routed `key` request (a plain key, not a modifier).
+    pub fn key(&mut self, keyboard: K, code: u32, pressed: bool) {
+        let keys = self.keys.entry(keyboard).or_default();
+        if pressed {
+            keys.insert(code);
+        } else {
+            keys.remove(&code);
+        }
+    }
+
+    /// `keyboard`'s routed `modifiers` request: its held bits are the
+    /// mod-derived keys it now presses on the seat.
+    pub fn mods(&mut self, keyboard: K, held: u32, locked: u32) {
+        self.mods.insert(keyboard, (held, locked));
+    }
+
+    /// `keyboard` is gone: the seat keys it must let go (its `key`
+    /// presses plus the held bits of its mask — lock bits were
+    /// press+release already) and the survivors' summed masks for
+    /// `VkMods::reset`. A code or mod bit a surviving keyboard holds too
+    /// stays down: releasing it would lift a key that is not dead.
+    pub fn died(&mut self, keyboard: &K) -> (Vec<u32>, (u32, u32)) {
+        let dead_keys = self.keys.remove(keyboard).unwrap_or_default();
+        let dead_held = self.mods.remove(keyboard).map(|m| m.0).unwrap_or_default();
+        let held = self.mods.values().fold(0, |all, m| all | m.0);
+        let locked = self.mods.values().fold(0, |all, m| all | m.1);
+        let alive_keys: std::collections::HashSet<u32> = self.keys.values().flatten().copied().collect();
+        let mut codes: Vec<u32> = dead_keys.into_iter().filter(|code| !alive_keys.contains(code)).collect();
+        for (bit, key) in VK_HELD_KEYS {
+            if dead_held & bit != 0 && held & bit == 0 && !codes.contains(&key) {
+                codes.push(key);
+            }
+        }
+        (codes, (held, locked))
+    }
 }
 
 impl KeymapSync {
@@ -190,15 +258,35 @@ pub trait KeymapSyncHandler: SeatHandler + Sized + 'static {
     /// virtual keyboard: an input method's own keyboard re-sends the keys
     /// its engine leaves unused (an English mode's direct letters) — those
     /// belong to the focused wl_keyboard, not back into its grab.
-    fn vk_key_to_seat(&mut self, _client: &Client, _key: u32, _pressed: bool, _time: u32) -> bool {
+    fn vk_key_to_seat(
+        &mut self,
+        _client: &Client,
+        _keyboard: &ZwpVirtualKeyboardV1,
+        _key: u32,
+        _pressed: bool,
+        _time: u32,
+    ) -> bool {
         false
     }
 
     /// A virtual keyboard's `modifiers` mask went into the seat: same
     /// contract as [`Self::vk_key_to_seat`].
-    fn vk_mods_to_seat(&mut self, _client: &Client, _depressed: u32, _latched: u32, _locked: u32) -> bool {
+    fn vk_mods_to_seat(
+        &mut self,
+        _client: &Client,
+        _keyboard: &ZwpVirtualKeyboardV1,
+        _depressed: u32,
+        _latched: u32,
+        _locked: u32,
+    ) -> bool {
         false
     }
+
+    /// `client`'s virtual keyboard is gone — a destroy request or the
+    /// client itself dying. What it pressed into the seat lets go: a
+    /// dead client sends no `key`/`modifiers` release, so without this
+    /// a key it held stays down forever (a stuck Alt_R).
+    fn vk_died(&mut self, _client: ClientId, _keyboard: &ZwpVirtualKeyboardV1) {}
 }
 
 /// `wl_seat` requests: Smithay's handling, then, for `get_keyboard`, the
@@ -262,10 +350,10 @@ pub fn virtual_keyboard_request<D>(
 {
     let routed = match &request {
         zwp_virtual_keyboard_v1::Request::Key { time, key, state: key_state } => {
-            state.vk_key_to_seat(client, *key, *key_state == 1, *time)
+            state.vk_key_to_seat(client, resource, *key, *key_state == 1, *time)
         }
         zwp_virtual_keyboard_v1::Request::Modifiers { mods_depressed, mods_latched, mods_locked, .. } => {
-            state.vk_mods_to_seat(client, *mods_depressed, *mods_latched, *mods_locked)
+            state.vk_mods_to_seat(client, resource, *mods_depressed, *mods_latched, *mods_locked)
         }
         _ => false,
     };
@@ -359,6 +447,9 @@ macro_rules! delegate_seat_and_virtual_keyboard {
                     resource: &ZwpVirtualKeyboardV1,
                     data: &VirtualKeyboardUserData<$ty>,
                 ) {
+                    // What this virtual keyboard pressed into the seat
+                    // lets go with it (KeymapSyncHandler::vk_died).
+                    $crate::keymapsync::KeymapSyncHandler::vk_died(state, client.clone(), resource);
                     <VirtualKeyboardManagerState as Dispatch<
                         ZwpVirtualKeyboardV1,
                         VirtualKeyboardUserData<$ty>,
@@ -387,12 +478,12 @@ mod tests {
     use smithay::input::{Seat, SeatHandler, SeatState};
     use smithay::reexports::wayland_server::backend::{ClientData, ClientId, DisconnectReason};
     use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
-    use smithay::reexports::wayland_server::{Client, Display};
+    use smithay::reexports::wayland_server::{Client, Display, Resource as _};
     use smithay::utils::SERIAL_COUNTER;
     use smithay::wayland::compositor::{CompositorClientState, CompositorHandler, CompositorState};
     use smithay::wayland::virtual_keyboard::VirtualKeyboardManagerState;
 
-    use super::{seat_xkb_config, KeymapSync, KeymapSyncHandler};
+    use super::{seat_xkb_config, KeymapSync, KeymapSyncHandler, ZwpVirtualKeyboardV1};
 
     #[test]
     fn the_sync_acts_once_per_keyboard_after_a_virtual_key() {
@@ -411,6 +502,62 @@ mod tests {
         assert!(!KeymapSync::off().keyboard_bound());
     }
 
+    /// What a dead virtual keyboard held is what it lets go (duo-vk-mic
+    /// killed while Alt_R is down): its `key` presses and its held
+    /// modifier bits, and the shared mask re-summed for the survivors.
+    #[test]
+    fn a_dead_client_lets_go_what_it_held() {
+        let mut held = super::VkHeld::<u32>::default();
+        let (a, b) = (1u32, 2u32);
+        held.key(a, 30, true); // a down
+        held.mods(a, 8, 0); // Alt held
+        held.mods(b, 1, 0); // Shift held by another client
+        held.key(a, 30, false); // a up again: nothing to release
+        let (codes, (sum_held, sum_locked)) = held.died(&a);
+        // Mod1 (bit 3) is KEY_LEFTALT (56); the released `a` is not back.
+        assert_eq!(codes, vec![56]);
+        // B's Shift (bit 0) survives in the re-summed mask.
+        assert_eq!((sum_held, sum_locked), (1, 0));
+        let (codes, _) = held.died(&b);
+        assert_eq!(codes, vec![42]); // KEY_LEFTSHIFT
+    }
+
+    /// What a survivor holds is not let go: the same mod bit or key
+    /// pressed by two keyboards releases only when the last holder dies.
+    #[test]
+    fn a_survivor_keeps_holding_the_shared_key() {
+        let mut held = super::VkHeld::<u32>::default();
+        held.mods(1u32, 8, 0); // Alt
+        held.mods(2u32, 8, 0); // Alt too
+        held.key(1u32, 30, true);
+        held.key(2u32, 30, true);
+        let (codes, (sum_held, _)) = held.died(&1u32);
+        assert!(codes.is_empty()); // Alt and `a` still held by 2
+        assert_eq!(sum_held, 8);
+        let (codes, _) = held.died(&2u32);
+        assert_eq!(codes.len(), 2); // now both let go
+        assert!(codes.contains(&56));
+        assert!(codes.contains(&30));
+    }
+
+    /// VkMods::reset is edges-free: a re-summed mask just replaces.
+    #[test]
+    fn reset_replaces_without_edges() {
+        let mut mods = super::VkMods::default();
+        let mut emitted = Vec::new();
+        mods.edges(8, 0, |code, pressed| emitted.push((code, pressed)));
+        assert_eq!(emitted, vec![(56, true)]);
+        mods.reset(1, 0);
+        emitted.clear();
+        // The next mask diffs against the reset one: the same mask then
+        // emits nothing at all.
+        mods.edges(1, 0, |code, pressed| emitted.push((code, pressed)));
+        assert_eq!(emitted, vec![]);
+        // And a real change still diffs: Shift out, Alt in.
+        mods.edges(8, 0, |code, pressed| emitted.push((code, pressed)));
+        assert_eq!(emitted, vec![(42, false), (56, true)]);
+    }
+
     #[derive(Default)]
     struct TestClient {
         compositor: CompositorClientState,
@@ -427,6 +574,10 @@ mod tests {
         _virtual_keyboard: VirtualKeyboardManagerState,
         sync: KeymapSync,
         surfaces: Vec<WlSurface>,
+        /// The keyboards `vk_died` was called for.
+        dead: Vec<smithay::reexports::wayland_server::backend::ObjectId>,
+        /// The keyboards a routed `modifiers` request came from.
+        pressed: Vec<smithay::reexports::wayland_server::backend::ObjectId>,
     }
 
     impl CompositorHandler for TestState {
@@ -458,6 +609,22 @@ mod tests {
     impl KeymapSyncHandler for TestState {
         fn keymap_sync(&mut self) -> &mut KeymapSync {
             &mut self.sync
+        }
+
+        fn vk_mods_to_seat(
+            &mut self,
+            _client: &Client,
+            keyboard: &ZwpVirtualKeyboardV1,
+            _depressed: u32,
+            _latched: u32,
+            _locked: u32,
+        ) -> bool {
+            self.pressed.push(keyboard.id());
+            false
+        }
+
+        fn vk_died(&mut self, _client: ClientId, keyboard: &ZwpVirtualKeyboardV1) {
+            self.dead.push(keyboard.id());
         }
     }
 
@@ -629,6 +796,8 @@ mod tests {
             _virtual_keyboard: VirtualKeyboardManagerState::new::<TestState, _>(&dh, |_| true),
             sync,
             surfaces: Vec::new(),
+            dead: Vec::new(),
+            pressed: Vec::new(),
         };
         let connect = |dh: &mut smithay::reexports::wayland_server::DisplayHandle| {
             let (client, server) = UnixStream::pair().unwrap();
@@ -712,5 +881,57 @@ mod tests {
         let (seat, osk, b) = osk_key_into_a_later_app(KeymapSync::off());
         assert_ne!(seat, osk);
         assert_eq!(b, Some(seat));
+    }
+
+    /// A client that disappears mid-hold: its virtual keyboard's
+    /// `destroyed` fires `vk_died` with it, so what it pressed into the
+    /// seat lets go (duo-vk-mic killed while Alt_R is down).
+    #[test]
+    fn a_disconnected_client_reports_its_virtual_keyboards_death() {
+        let mut display: Display<TestState> = Display::new().unwrap();
+        let mut dh = display.handle();
+        let mut seat_state = SeatState::new();
+        let mut seat = seat_state.new_wl_seat(&dh, "seat0");
+        seat.add_keyboard(seat_xkb_config(), 200, 25).unwrap();
+        let mut state = TestState {
+            compositor: CompositorState::new::<TestState>(&dh),
+            seat_state,
+            seat,
+            _virtual_keyboard: VirtualKeyboardManagerState::new::<TestState, _>(&dh, |_| true),
+            sync: KeymapSync::default(),
+            surfaces: Vec::new(),
+            dead: Vec::new(),
+            pressed: Vec::new(),
+        };
+        let (client, server) = UnixStream::pair().unwrap();
+        client.set_nonblocking(true).unwrap();
+        dh.insert_client(server, Arc::new(TestClient::default())).unwrap();
+        let mut osk = Wire { socket: client, received: Vec::new() };
+        let pump = |display: &mut Display<TestState>, state: &mut TestState| {
+            display.dispatch_clients(state).unwrap();
+            display.flush_clients().unwrap();
+        };
+        osk.send(1, 1, &[Arg::U(2)]); // wl_display.get_registry -> 2
+        pump(&mut display, &mut state);
+        let mut name = |interface: &str| osk.globals().into_iter().find(|g| g.1 == interface).unwrap().0;
+        let seat_name = name("wl_seat");
+        let manager_name = name("zwp_virtual_keyboard_manager_v1");
+        osk.send(2, 0, &[Arg::U(seat_name), Arg::S("wl_seat"), Arg::U(7), Arg::U(3)]);
+        osk.send(
+            2,
+            0,
+            &[Arg::U(manager_name), Arg::S("zwp_virtual_keyboard_manager_v1"), Arg::U(1), Arg::U(4)],
+        );
+        osk.send(4, 0, &[Arg::U(3), Arg::U(5)]); // create_virtual_keyboard(seat, id)
+        pump(&mut display, &mut state);
+        // The same ObjectId a request arrives with is the one `destroyed`
+        // reports — vk_held keys its held keys by it.
+        osk.send(5, 2, &[Arg::U(8), Arg::U(0), Arg::U(0), Arg::U(0)]); // modifiers(Alt held)
+        pump(&mut display, &mut state);
+        drop(osk); // gone mid-hold
+        pump(&mut display, &mut state);
+        pump(&mut display, &mut state);
+        assert_eq!(state.pressed.len(), 1);
+        assert_eq!(state.dead, state.pressed, "dead: {:?}", state.dead);
     }
 }

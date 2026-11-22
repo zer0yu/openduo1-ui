@@ -543,7 +543,14 @@ impl crate::keymapsync::KeymapSyncHandler for DuoWc {
         &mut self.keymap_sync
     }
 
-    fn vk_key_to_seat(&mut self, client: &Client, key: u32, pressed: bool, time: u32) -> bool {
+    fn vk_key_to_seat(
+        &mut self,
+        client: &Client,
+        keyboard: &ZwpVirtualKeyboardV1,
+        key: u32,
+        pressed: bool,
+        time: u32,
+    ) -> bool {
         // The input method re-sends the keys its engine leaves unused —
         // English mode's direct letters — through a virtual keyboard of
         // its own. Those are the focused app's text: back through the
@@ -554,6 +561,7 @@ impl crate::keymapsync::KeymapSyncHandler for DuoWc {
             return false;
         }
         debug!(key, pressed, "on-screen key");
+        self.vk_held.key(keyboard.id(), key, pressed);
         crate::input::key_input(
             self,
             smithay::input::keyboard::Keycode::new(key + crate::input::XKB_OFFSET),
@@ -567,13 +575,21 @@ impl crate::keymapsync::KeymapSyncHandler for DuoWc {
         true
     }
 
-    fn vk_mods_to_seat(&mut self, client: &Client, depressed: u32, latched: u32, locked: u32) -> bool {
+    fn vk_mods_to_seat(
+        &mut self,
+        client: &Client,
+        keyboard: &ZwpVirtualKeyboardV1,
+        depressed: u32,
+        latched: u32,
+        locked: u32,
+    ) -> bool {
         if client.get_data::<ClientState>().is_some_and(|data| data.input_method) {
             return false;
         }
         debug!(depressed, latched, locked, "on-screen modifiers");
         // A held bit is a key held on the seat, a changed lock bit a
         // press+release; no timestamp to take (the request has none).
+        self.vk_held.mods(keyboard.id(), depressed | latched, locked);
         let mut keys = Vec::new();
         self.keymap_sync
             .vk_mods
@@ -591,6 +607,27 @@ impl crate::keymapsync::KeymapSyncHandler for DuoWc {
             );
         }
         true
+    }
+
+    fn vk_died(
+        &mut self,
+        _client: smithay::reexports::wayland_server::backend::ClientId,
+        keyboard: &ZwpVirtualKeyboardV1,
+    ) {
+        // A dead client sends no releases: let go what it pressed into
+        // the seat (duo-vk-mic killed mid-hold must not wedge Alt_R),
+        // and re-sum the shared modifier mask without it.
+        let (codes, (held, locked)) = self.vk_held.died(&keyboard.id());
+        for code in &codes {
+            debug!(code, "dead virtual keyboard's key released");
+            crate::input::key_input(
+                self,
+                smithay::input::keyboard::Keycode::new(*code + crate::input::XKB_OFFSET),
+                smithay::backend::input::KeyState::Released,
+                0,
+            );
+        }
+        self.keymap_sync.vk_mods.reset(held, locked);
     }
 }
 
