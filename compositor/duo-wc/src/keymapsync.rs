@@ -199,6 +199,16 @@ impl<K: Eq + std::hash::Hash + Clone> VkHeld<K> {
         self.mods.insert(keyboard, (held, locked));
     }
 
+    /// Every live keyboard's masks summed: what the seat sees. A client
+    /// lowering its own mask must not lift bits another still holds (the
+    /// OSK re-asserts an empty mask on a surface reconfigure mid-hold —
+    /// the mic's Alt_R outlives it).
+    pub fn sums(&self) -> (u32, u32) {
+        let held = self.mods.values().fold(0, |all, m| all | m.0);
+        let locked = self.mods.values().fold(0, |all, m| all | m.1);
+        (held, locked)
+    }
+
     /// `keyboard` is gone: the seat keys it must let go (its `key`
     /// presses plus the held bits of its mask — lock bits were
     /// press+release already) and the survivors' summed masks for
@@ -207,8 +217,7 @@ impl<K: Eq + std::hash::Hash + Clone> VkHeld<K> {
     pub fn died(&mut self, keyboard: &K) -> (Vec<u32>, (u32, u32)) {
         let dead_keys = self.keys.remove(keyboard).unwrap_or_default();
         let dead_held = self.mods.remove(keyboard).map(|m| m.0).unwrap_or_default();
-        let held = self.mods.values().fold(0, |all, m| all | m.0);
-        let locked = self.mods.values().fold(0, |all, m| all | m.1);
+        let (held, locked) = self.sums();
         let alive_keys: std::collections::HashSet<u32> = self.keys.values().flatten().copied().collect();
         let mut codes: Vec<u32> = dead_keys.into_iter().filter(|code| !alive_keys.contains(code)).collect();
         for (bit, key) in VK_HELD_KEYS {
@@ -538,6 +547,30 @@ mod tests {
         assert_eq!(codes.len(), 2); // now both let go
         assert!(codes.contains(&56));
         assert!(codes.contains(&30));
+    }
+
+    /// A live keyboard lowering its own mask does not lift what another
+    /// holds: the OSK re-asserts an empty mask on a surface reconfigure
+    /// while the mic's Alt_R is down; the summed mask keeps bit 3 and
+    /// `edges` emits no release.
+    #[test]
+    fn a_lowered_mask_keeps_what_another_holds() {
+        let mut held = super::VkHeld::<u32>::default();
+        held.mods(1u32, 8, 0); // the mic's Alt
+        held.mods(2u32, 0, 0); // the OSK's empty re-assert mid-hold
+        assert_eq!(held.sums(), (8, 0));
+        let mut mods = super::VkMods::default();
+        let mut emitted = Vec::new();
+        mods.edges(8, 0, |code, pressed| emitted.push((code, pressed)));
+        emitted.clear();
+        let (sum_held, sum_locked) = held.sums();
+        mods.edges(sum_held, sum_locked, |code, pressed| emitted.push((code, pressed)));
+        assert!(emitted.is_empty());
+        // When the mic really lets go, the sum drops the bit at last.
+        held.mods(1u32, 0, 0);
+        let (sum_held, sum_locked) = held.sums();
+        mods.edges(sum_held, sum_locked, |code, pressed| emitted.push((code, pressed)));
+        assert_eq!(emitted, vec![(56, false)]);
     }
 
     /// VkMods::reset is edges-free: a re-summed mask just replaces.

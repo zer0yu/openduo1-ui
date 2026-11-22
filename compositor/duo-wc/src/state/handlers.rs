@@ -589,11 +589,15 @@ impl crate::keymapsync::KeymapSyncHandler for DuoWc {
         debug!(depressed, latched, locked, "on-screen modifiers");
         // A held bit is a key held on the seat, a changed lock bit a
         // press+release; no timestamp to take (the request has none).
+        // The seat mask is every keyboard's summed, not this one's: the
+        // OSK re-asserts an empty mask on a surface reconfigure and must
+        // not lift what a second keyboard (duo-vk-mic's Alt_R) holds.
         self.vk_held.mods(keyboard.id(), depressed | latched, locked);
+        let (held, locked) = self.vk_held.sums();
         let mut keys = Vec::new();
         self.keymap_sync
             .vk_mods
-            .edges(depressed | latched, locked, |code, pressed| keys.push((code, pressed)));
+            .edges(held, locked, |code, pressed| keys.push((code, pressed)));
         for (code, pressed) in keys {
             crate::input::key_input(
                 self,
