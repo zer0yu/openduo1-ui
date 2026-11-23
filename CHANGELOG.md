@@ -45,6 +45,14 @@ Development state: `0.1.0-dev`. The first public release will be 0.1.0.
   `ext_pointer`, `deck_suspended` and the registry under `devices`; Duo
   Settings > Laptop mode names the two decks Keyboard only / Keyboard +
   touchpad and says why the deck is off.
+- Panel-role transitions are one logical revision across both panels
+  (`laptop::Revision`): every laptop-mode role change bumps a revision,
+  waits for each lit panel to flip a frame of the new scene (a dark
+  panel does not hold it back), and only then publishes it —
+  `laptop_revision` on the event stream, `roles`/`revision`/
+  `presented_revision` in the state. No cross-CRTC atomic commit is
+  assumed; the deck's virtual pointer device now leaves the seat with
+  the deck (dual display has none) and returns with it.
 - The device registry (`devicereg::DeviceRegistry`) files every libinput
   node by its device group: a physical device's keyboard and pointer nodes
   classify together, a composite keyboard+trackpad counts as both, and a

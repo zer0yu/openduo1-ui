@@ -1718,6 +1718,19 @@ live one, `kbdlayout.rs` the seat's keyboard layouts.
   preference stays — no two touchpads at once. Both transitions release
   the held and latched keys first, so nothing stays down against a
   layout that is gone.
+- **One revision per transition** (`laptop::Revision`): a role change is
+  one logical change for both panels — the panels' vblanks are
+  independent and no cross-CRTC atomic commit is assumed, so each
+  transition bumps `revision`, marks every lit panel's frame count, and
+  publishes `laptop_revision` (with `presented_revision` in the state)
+  only once all of them flipped a frame of the new scene; a panel gone
+  dark does not hold it back, and a newer transition replaces the wait
+  (stale revisions never publish). The `laptop`/`laptop_deck` events
+  carry the revision, and the state's `roles` is the resolved panel role
+  map (`primary`/`secondary`/`input_deck`) so nobody derives it twice.
+  The deck's pointer "device" is the deck's own: it leaves the seat
+  with the deck (dual display has no virtual pointer), comes back with
+  it, and never rests where the deck returns.
 - **Which panel is the keyboard** (`laptop::panels`): the lower one when
   both panels are turned alike to landscape (duo-posed turns them together;
   90 lays DSI-1 out on top of DSI-2, 270 DSI-2 on top: the lower panel is

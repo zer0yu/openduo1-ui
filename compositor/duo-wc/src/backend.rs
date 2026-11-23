@@ -1094,12 +1094,16 @@ pub fn on_drm_event(
                 state.flight_flipped(&name, at, sequence);
             }
             let mut blackout_step = None;
+            // The output whose frame just reached the panel (for the
+            // laptop role revision, crate::laptopmode).
+            let mut presented = None;
             // The first picture since the panel came on is on screen: it is
             // committed again, twice (power::REPEAT_SOON, REPEAT_LATER).
             let mut repeat = false;
             if let Some(surface) = state.tty.surface_mut(crtc) {
                 surface.frame_pending = false;
                 surface.frames_presented += 1;
+                presented = Some(surface.name.clone());
                 if surface.content_queued {
                     surface.content_queued = false;
                     if let Some(at) = surface.wake_at.take() {
@@ -1180,6 +1184,9 @@ pub fn on_drm_event(
                     switch_off_after_wait(state, crtc);
                     return;
                 }
+            }
+            if let Some(name) = presented {
+                state.laptop_frame_presented(&name);
             }
             if repeat {
                 repeat_picture_after(state, crtc, crate::power::REPEAT_SOON);

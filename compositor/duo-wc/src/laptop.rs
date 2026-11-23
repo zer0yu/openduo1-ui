@@ -268,7 +268,7 @@ pub fn osk_presentation(
 /// The two panels' resolved roles (the effective panel role map), by
 /// output name. Mobile: both are the phone's panels (`None`s: there is no
 /// primary/secondary split there).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct PanelRoles {
     /// The desk panel (`PrimaryDesktop`): floating windows, the taskbar.
     pub primary: Option<String>,
@@ -289,6 +289,56 @@ pub fn panel_roles(laptop_on: bool, layout: EffectiveLayout, desk: &str, keys: &
         primary: Some(desk.to_owned()),
         secondary: (layout == EffectiveLayout::DualDisplay).then(|| keys.to_owned()),
         input_deck: (layout == EffectiveLayout::VirtualInput).then(|| keys.to_owned()),
+    }
+}
+
+/// A panel-role transition's revision bookkeeping. A layout change is one
+/// logical revision across both panels; their vblanks are independent and
+/// no cross-CRTC atomic commit is assumed, so the revision counts as
+/// *presented* only once every panel that was lit at the transition has
+/// flipped a frame of the new scene (a dark panel does not hold it back —
+/// it presents the new scene when it wakes). Until then consumers see the
+/// applied `current` and the older `presented` apart, and stale revisions
+/// never publish: a newer transition replaces the marks.
+#[derive(Debug, Default)]
+pub struct Revision {
+    /// The revision in force (transitions bump it from 1).
+    pub current: u64,
+    /// The last revision every lit panel presented (`0`: none yet).
+    pub presented: u64,
+    /// The panels to wait for: `frames_presented` per output name at the
+    /// transition — a mark is satisfied when the count passes it or the
+    /// panel goes dark.
+    pub marks: HashMap<String, u64>,
+}
+
+impl Revision {
+    /// A role change was applied to the state: the marks drop, the
+    /// revision bumps.
+    pub fn transition(&mut self) {
+        self.current += 1;
+        self.marks.clear();
+    }
+
+    /// A lit panel at the transition must show a newer frame before the
+    /// revision is presented (`count`: its `frames_presented` now).
+    pub fn mark(&mut self, output: &str, count: u64) {
+        self.marks.insert(output.to_owned(), count);
+    }
+
+    /// `satisfied` says a mark is met (the panel presented a newer frame
+    /// or went dark). When no mark is left, `presented` catches up with
+    /// `current` and the return tells the caller to publish it.
+    pub fn check(&mut self, satisfied: impl Fn(&str, u64) -> bool) -> bool {
+        if self.presented == self.current {
+            return false;
+        }
+        if !self.marks.iter().all(|(name, mark)| satisfied(name, *mark)) {
+            return false;
+        }
+        self.marks.clear();
+        self.presented = self.current;
+        true
     }
 }
 
@@ -1673,6 +1723,14 @@ pub struct Summary {
     pub keyboard: Availability,
     /// A hardware pointer's availability.
     pub pointer: Availability,
+    /// The panels' roles from the resolved layout (the `PanelRoleMap` —
+    /// consumers read it here instead of deriving it).
+    pub roles: PanelRoles,
+    /// The panel-role revision in force (every transition bumps it).
+    pub revision: u64,
+    /// The last revision every lit panel presented: a consumer that
+    /// needs "the new layout on both screens" waits for it to catch up.
+    pub presented_revision: u64,
 }
 
 #[cfg(test)]
@@ -2457,6 +2515,69 @@ mod tests {
             panel_roles(true, EffectiveLayout::DualDisplay, "DSI-2", "DSI-1"),
             PanelRoles { primary: Some("DSI-2".into()), secondary: Some("DSI-1".into()), input_deck: None }
         );
+    }
+
+    #[test]
+    fn a_revision_presents_when_every_lit_panel_flipped() {
+        // `n`: a panel's frames_presented; `lit`: still showing.
+        let mut rev = Revision::default();
+        rev.transition();
+        rev.mark("DSI-1", 5);
+        rev.mark("DSI-2", 9);
+        assert_eq!(rev.current, 1);
+        // One panel flipped: not yet.
+        assert!(!rev.check(|name, mark| name == "DSI-1" && 6 > mark));
+        assert_eq!(rev.presented, 0);
+        // Both did: the revision is presented.
+        assert!(rev.check(|name, mark| match name {
+            "DSI-1" => 6 > mark,
+            "DSI-2" => 10 > mark,
+            _ => false,
+        }));
+        assert_eq!(rev.presented, 1);
+        // Nothing new to publish after that.
+        assert!(!rev.check(|_, _| true));
+    }
+
+    #[test]
+    fn a_dark_panel_does_not_hold_the_revision() {
+        let mut rev = Revision::default();
+        rev.transition();
+        rev.mark("DSI-1", 5);
+        rev.mark("DSI-2", 9);
+        // DSI-2 went dark: the caller's predicate answers satisfied for
+        // it (!lit), so DSI-1's flip alone completes the revision.
+        assert!(rev.check(|name, mark| match name {
+            "DSI-1" => 6 > mark,
+            "DSI-2" => true, // dark: satisfied at once
+            _ => false,
+        }));
+        assert_eq!(rev.presented, 1);
+    }
+
+    #[test]
+    fn a_newer_transition_replaces_the_marks() {
+        let mut rev = Revision::default();
+        rev.transition();
+        rev.mark("DSI-1", 5);
+        // A second transition before DSI-1 flipped: rev 1's wait is gone.
+        rev.transition();
+        rev.mark("DSI-1", 6);
+        assert!(!rev.check(|name, mark| name == "DSI-1" && 6 > mark));
+        assert_eq!(rev.presented, 0);
+        // The frame that satisfies rev 2 (>6) publishes it — the stale
+        // count of rev 1 never does.
+        assert!(rev.check(|name, mark| name == "DSI-1" && 7 > mark));
+        assert_eq!(rev.presented, 2);
+    }
+
+    #[test]
+    fn nothing_to_wait_for_presents_at_once() {
+        let mut rev = Revision::default();
+        rev.transition();
+        // No lit panel marked: presented follows current immediately.
+        assert!(rev.check(|_, _| false));
+        assert_eq!(rev.presented, 1);
     }
 
     #[test]

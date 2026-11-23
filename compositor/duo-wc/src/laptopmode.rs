@@ -115,6 +115,10 @@ pub struct Laptop {
     /// A keyboard one can type on is plugged: the virtual deck is
     /// suspended and the keyboard panel is a normal workspace again.
     deck_suspended: bool,
+    /// The panel-role revision ([`laptop::Revision`]): every transition
+    /// is one logical change across both panels; it is presented when
+    /// every lit panel has flipped a frame of it.
+    revision: laptop::Revision,
 }
 
 /// duo-wc's state file of laptop mode's live settings:
@@ -159,6 +163,7 @@ impl Laptop {
             group_seen: 0,
             fn_held: false,
             deck_suspended: false,
+            revision: laptop::Revision::default(),
         }
     }
 }
@@ -365,6 +370,32 @@ impl DuoWc {
         info!(suspend, "laptop mode: the virtual deck {}", if suspend { "suspends" } else { "is back" });
         self.laptop.deck_suspended = suspend;
         self.device_state.set_laptop_keyboard(!suspend);
+        // The deck's pointer goes with it (dual display has no virtual
+        // touchpad); back, it provides one again — and it must not rest
+        // where the deck returns: the desk's middle.
+        if suspend {
+            self.pointer.devices.remove(POINTER_DEVICE);
+            if self.pointer.devices.is_empty() && self.seat.get_pointer().is_some() {
+                self.pointer.shown = false;
+                self.pointer.held.clear();
+                self.seat.remove_pointer();
+            }
+        } else {
+            self.pointer.devices.insert(POINTER_DEVICE.to_owned());
+            if self.seat.get_pointer().is_none() {
+                self.seat.add_pointer();
+            }
+            let on_keys =
+                self.pointer_output().map(|o| o.name()).as_deref() == Some(self.laptop.keys.as_str());
+            if on_keys {
+                if let Some(g) =
+                    self.output_by_name(&self.laptop.desk).and_then(|o| self.space.output_geometry(&o))
+                {
+                    self.pointer.location =
+                        (g.loc.x as f64 + g.size.w as f64 / 2.0, g.loc.y as f64 + g.size.h as f64 / 2.0);
+                }
+            }
+        }
         // Nothing stays down against a layout that is gone.
         self.laptop_touch_cancel();
         for ev in self.laptop.mods.release_all() {
@@ -380,9 +411,13 @@ impl DuoWc {
             self.refresh_keyboard_focus();
             self.laptop_prepare();
         }
+        self.laptop_transition();
         self.events_dirty = true;
         self.queue_redraw_all();
-        crate::ipc::broadcast(self, &serde_json::json!({ "event": "laptop_deck", "suspended": suspend }));
+        crate::ipc::broadcast(
+            self,
+            &serde_json::json!({ "event": "laptop_deck", "suspended": suspend, "revision": self.laptop.revision.current }),
+        );
     }
 
     fn laptop_enter(&mut self, origin: Origin) -> anyhow::Result<()> {
@@ -426,24 +461,29 @@ impl DuoWc {
         // display), it is a workspace, and with no keyboard plugged at
         // all a focused field may still unfold an OSK.
         self.device_state.set_laptop_keyboard(!self.laptop.deck_suspended);
-        // The touchpad's pointer, in the middle of the desk.
-        self.pointer.devices.insert(POINTER_DEVICE.to_owned());
-        if self.seat.get_pointer().is_none() {
-            self.seat.add_pointer();
-        }
-        if let Some(g) = self.output_by_name(&desk).and_then(|o| self.space.output_geometry(&o)) {
-            self.pointer.location =
-                (g.loc.x as f64 + g.size.w as f64 / 2.0, g.loc.y as f64 + g.size.h as f64 / 2.0);
+        // The touchpad's pointer, in the middle of the desk — only while
+        // the deck presents it: suspended, dual display has no virtual
+        // pointer (a hardware one's seat pointer stays its own).
+        if !self.laptop.deck_suspended {
+            self.pointer.devices.insert(POINTER_DEVICE.to_owned());
+            if self.seat.get_pointer().is_none() {
+                self.seat.add_pointer();
+            }
+            if let Some(g) = self.output_by_name(&desk).and_then(|o| self.space.output_geometry(&o)) {
+                self.pointer.location =
+                    (g.loc.x as f64 + g.size.w as f64 / 2.0, g.loc.y as f64 + g.size.h as f64 / 2.0);
+            }
         }
         self.desk_idle_update();
         self.place_all();
         self.refresh_keyboard_focus();
         self.laptop_prepare();
+        self.laptop_transition();
         self.events_dirty = true;
         self.queue_redraw_all();
         crate::ipc::broadcast(
             self,
-            &serde_json::json!({ "event": "laptop", "on": true, "desk": desk, "keys": keys }),
+            &serde_json::json!({ "event": "laptop", "on": true, "desk": desk, "keys": keys, "revision": self.laptop.revision.current }),
         );
         Ok(())
     }
@@ -522,9 +562,13 @@ impl DuoWc {
         self.desk_idle_update();
         self.place_all();
         self.refresh_keyboard_focus();
+        self.laptop_transition();
         self.events_dirty = true;
         self.queue_redraw_all();
-        crate::ipc::broadcast(self, &serde_json::json!({ "event": "laptop", "on": false, "why": why }));
+        crate::ipc::broadcast(
+            self,
+            &serde_json::json!({ "event": "laptop", "on": false, "why": why, "revision": self.laptop.revision.current }),
+        );
     }
 
     /// The posture changed (or `laptop_auto`): the laptop posture may turn
@@ -594,6 +638,7 @@ impl DuoWc {
         self.place_all();
         self.refresh_keyboard_focus();
         self.laptop_prepare();
+        self.laptop_transition();
         self.events_dirty = true;
         self.queue_redraw_all();
     }
@@ -641,10 +686,70 @@ impl DuoWc {
     }
 
     /// Whether a hardware pointer (a mouse, a trackpad) is plugged: the
-    /// seat's pointer devices other than the virtual touchpad's
-    /// [`POINTER_DEVICE`].
+    /// device registry's count — the deck's own [`POINTER_DEVICE`] is no
+    /// device of its and never was a libinput one.
     fn laptop_ext_pointer(&self) -> bool {
-        self.pointer.devices.iter().any(|d| d != POINTER_DEVICE)
+        self.pointer_availability() == laptop::Availability::Present
+    }
+
+    /// `frames_presented` of the output of this name (`0`: none yet, or
+    /// no such surface — a disconnected display does not hold a mark).
+    fn frame_count(&self, output: &str) -> u64 {
+        self.tty.surfaces().iter().find(|s| s.name == output).map(|s| s.frames_presented).unwrap_or(0)
+    }
+
+    /// The panel roles changed in the state: one revision for both
+    /// panels ([`laptop::Revision`]). Every lit panel is marked at its
+    /// present frame count — the revision publishes
+    /// ([`DuoWc::laptop_frame_presented`]) when all of them flipped a
+    /// frame of the new scene, so a consumer never sees one panel in
+    /// the old layout and the other in the new.
+    fn laptop_transition(&mut self) {
+        self.laptop.revision.transition();
+        for name in [self.laptop.desk.clone(), self.laptop.keys.clone()] {
+            if !name.is_empty() && self.is_lit(&name) {
+                self.laptop.revision.mark(&name, self.frame_count(&name));
+            }
+        }
+        self.laptop_revision_check();
+    }
+
+    /// A frame of `output` is on screen (the DRM event saw its flip):
+    /// the revision publishes when no lit panel's mark is left.
+    pub fn laptop_frame_presented(&mut self, output: &str) {
+        if self.laptop.revision.marks.is_empty() {
+            return;
+        }
+        debug!(output, "a panel flipped: the role revision may be presented");
+        self.laptop_revision_check();
+    }
+
+    /// Whether the pending revision's marks are all satisfied; publishes
+    /// it when they are (immediately, when nothing was lit to wait for).
+    fn laptop_revision_check(&mut self) {
+        // The world as the check sees it (a mark is met by a newer frame
+        // or by going dark), gathered first: the check borrows the
+        // revision mutably and cannot look back at self.
+        let panels: HashMap<String, (bool, u64)> = self
+            .laptop
+            .revision
+            .marks
+            .keys()
+            .map(|name| (name.clone(), (self.is_lit(name), self.frame_count(name))))
+            .collect();
+        let done = self
+            .laptop
+            .revision
+            .check(|name, mark| panels.get(name).map(|(lit, n)| !*lit || *n > mark).unwrap_or(true));
+        if done {
+            let revision = self.laptop.revision.presented;
+            info!(revision, "the panel-role revision is on every lit panel");
+            self.events_dirty = true;
+            crate::ipc::broadcast(
+                self,
+                &serde_json::json!({ "event": "laptop_revision", "revision": revision }),
+            );
+        }
     }
 
     /// A keyboard one can type on's availability: the device registry's
@@ -1126,6 +1231,9 @@ impl DuoWc {
             effective: self.laptop_effective(),
             keyboard: self.keyboard_availability(),
             pointer: self.pointer_availability(),
+            roles: laptop::panel_roles(on, self.laptop_effective(), &self.laptop.desk, &self.laptop.keys),
+            revision: self.laptop.revision.current,
+            presented_revision: self.laptop.revision.presented,
         }
     }
 
