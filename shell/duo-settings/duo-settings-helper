@@ -564,10 +564,15 @@ def laptop_request(args):
         return {"keys": args[1]}
     if len(args) == 2 and args[0] == "deck" and args[1] in ("full", "touchpad"):
         return {"deck": args[1]}
-    if len(args) == 2 and args[0] == "layout" and args[1] in (
-        "auto",
-        "dual_display",
-        "input_deck",
+    if (
+        len(args) == 2
+        and args[0] == "layout"
+        and args[1]
+        in (
+            "auto",
+            "dual_display",
+            "input_deck",
+        )
     ):
         return {"layout": args[1]}
     return None

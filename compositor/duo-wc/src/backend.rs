@@ -1234,6 +1234,10 @@ pub fn on_session_event(state: &mut DuoWc, active: bool) {
                 power_off_now(surface);
             }
         }
+        // The connectors again: a display unplugged while the session was
+        // away may not have its udev change queued, and a stale one is no
+        // desk or mirror anymore (crate::extout).
+        state.ext_scan("session back");
         state.queue_redraw_all();
     } else {
         device.drm.pause();

@@ -80,6 +80,10 @@ Development state: `0.1.0-dev`. The first public release will be 0.1.0.
   `enable` was silently discarded and new windows never got an input
   context; the compositor now drops the stale focus in the teardown idle
   callback.
+- A display unplugged while the session was away (suspend, a VT switch)
+  is now noticed on return: the connectors are re-probed at session
+  activation instead of trusting the next udev event, so a stale output
+  no longer lingers as a desk or a mirror.
 
 ### Shell & Settings
 - The keyboard button and the quick-menu Keyboard tile follow the
@@ -90,7 +94,9 @@ Development state: `0.1.0-dev`. The first public release will be 0.1.0.
   when none is connected or its keys are unreadable.
 - Settings > Laptop mode gains a **Screen layout** group (Automatic /
   Two desktops / Input deck, `duo-settings-helper laptop layout`) and
-  the "Now" row names the effective layout.
+  the "Now" row names the effective layout. The External display page
+  now says the desk/mirror choice leaves the phone's own screens and
+  their laptop layout as they are.
 - Touch-first home screen, app drawer, on-screen keyboard with word completion
   and Hungarian accents, lock screen with PIN.
 - Settings: network, display, appearance (light/dark), battery, sound, mobile

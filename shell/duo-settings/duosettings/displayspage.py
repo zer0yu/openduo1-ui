@@ -26,7 +26,9 @@ class ExternalDisplayPage(Page):
             _("When a display is connected"),
             _(
                 "Desktop: apps open in windows on the display, with a taskbar; the phone stays a phone. "
-                "Mirror: the display shows the phone's screen."
+                "Mirror: the display shows the phone's screen. "
+                "Either way, the phone's own screens and their laptop "
+                "layout (Settings > Laptop mode) stay as they are."
             ),
         )
         self.on_connect = self._choices(g, ON_CONNECT, "on_connect")

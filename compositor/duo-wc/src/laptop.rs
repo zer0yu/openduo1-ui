@@ -2609,4 +2609,65 @@ mod tests {
         let old = Config::default().with_state("auto on\nkeys DSI-1\n");
         assert_eq!(old.layout, LayoutPref::Auto);
     }
+
+    /// A dock session's whole arc at the policy level (P5): the roles and
+    /// the deck follow the typing keyboard and the panels' turns only —
+    /// an external display is never an input to either, so DP
+    /// connect/disconnect, desk or mirror, changes nothing here.
+    #[test]
+    fn a_dock_session_keeps_the_roles_by_the_keyboard_and_the_panels() {
+        type A = Availability;
+        type E = EffectiveLayout;
+        let roles = |layout| panel_roles(true, layout, "DSI-1", "DSI-2");
+
+        // A USB-C dock plugged: a display on it (no input device) and a
+        // mouse. Mouse-only never flips the layout; the deck keeps the
+        // virtual keyboard, its duplicate touchpad folded.
+        let layout = resolve_layout(true, LayoutPref::Auto, A::Absent);
+        assert_eq!(layout, E::VirtualInput);
+        assert_eq!(roles(layout).input_deck.as_deref(), Some("DSI-2"));
+        assert!(virtual_touchpad(layout, Deck::Touchpad, A::Absent));
+        assert!(!virtual_touchpad(layout, Deck::Touchpad, A::Present));
+
+        // The dock's keyboard arrives: both panels' roles, the deck gone.
+        // A display on the dock is no input to this: same before, same
+        // after (there is no parameter for it to feed).
+        let layout = resolve_layout(true, LayoutPref::Auto, A::Present);
+        let docked = roles(layout);
+        assert_eq!(layout, E::DualDisplay);
+        assert_eq!(
+            docked,
+            PanelRoles { primary: Some("DSI-1".into()), secondary: Some("DSI-2".into()), input_deck: None }
+        );
+
+        // The phone turned the other way up (rotations 90,90 → 270,270):
+        // the deck that DSI-2 was becomes DSI-1's job — the roles follow
+        // `panels`, never the names.
+        assert_eq!(lower_panel((90, 90)), Some("DSI-2"));
+        assert_eq!(lower_panel((270, 270)), Some("DSI-1"));
+        let (desk, keys) = panels("DSI-2", (270, 270));
+        assert_eq!((desk.as_str(), keys.as_str()), ("DSI-2", "DSI-1"));
+        let swapped = panel_roles(true, layout, &desk, &keys);
+        assert_eq!(swapped.primary.as_deref(), Some("DSI-2"));
+        assert_eq!(swapped.secondary.as_deref(), Some("DSI-1"));
+        assert!(swapped.input_deck.is_none());
+
+        // Suspend and resume: the keyboard removed while asleep is a
+        // remove event now — the resolution is the same call again, and
+        // the deck returns on whichever panel is the lower one.
+        let layout = resolve_layout(true, LayoutPref::Auto, A::Absent);
+        assert_eq!(layout, E::VirtualInput);
+        let woken = panel_roles(true, layout, &desk, &keys);
+        assert_eq!(woken.primary.as_deref(), Some("DSI-2"));
+        assert_eq!(woken.input_deck.as_deref(), Some("DSI-1"));
+        assert_eq!(osk_presentation(layout, A::Absent, false, false), OskPresentation::InputDeck);
+
+        // And the display unplugged: still no input to the roles (the
+        // same call gives the same answer; ext_scan never touches them).
+        assert_eq!(panel_roles(true, layout, "DSI-1", "DSI-2").input_deck.as_deref(), Some("DSI-2"));
+
+        // Mobile, the same dock: nothing here moves.
+        assert_eq!(resolve_layout(false, LayoutPref::Auto, A::Present), E::Mobile);
+        assert_eq!(panel_roles(false, E::Mobile, "DSI-1", "DSI-2").primary, None);
+    }
 }
