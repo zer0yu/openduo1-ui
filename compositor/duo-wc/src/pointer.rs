@@ -46,10 +46,9 @@ use smithay::input::pointer::{
     AxisFrame, ButtonEvent, CursorImageStatus, CursorImageSurfaceData, MotionEvent,
 };
 use smithay::output::Output;
-use smithay::reexports::input::{self as libinput, DeviceCapability};
 use smithay::utils::IsAlive as _;
 use smithay::utils::{Logical, Physical, Point, Rectangle, Size, Transform, SERIAL_COUNTER};
-use tracing::{debug, info};
+use tracing::info;
 
 use crate::desk::{Drag, DragKind, Edges};
 use crate::render::Element;
@@ -205,18 +204,11 @@ fn dist_to_edges(poly: &[(f64, f64)], x: f64, y: f64) -> f64 {
 }
 
 impl DuoWc {
-    /// A libinput device came: a pointer device gives the seat its
-    /// pointer (the first one).
-    pub fn pointer_device_added(&mut self, device: &libinput::Device) {
-        if !device.has_capability(DeviceCapability::Pointer) {
-            return;
-        }
-        let name = device.name().into_owned();
-        if is_builtin(&name, device.id_vendor(), device.id_product()) {
-            debug!(device = name, "the digitizer's pointer collection: not a pointer");
-            return;
-        }
-        self.pointer.devices.insert(device.sysname().to_owned());
+    /// A device the registry counted as a pointer came
+    /// ([`crate::devicereg`]: the capability, the exclusions and the
+    /// composite rules are its): the seat's pointer is the first one's.
+    pub fn pointer_device_added(&mut self, sysname: &str, name: &str) {
+        self.pointer.devices.insert(sysname.to_owned());
         if self.seat.get_pointer().is_none() {
             self.seat.add_pointer();
             // It starts in the middle of the active output.
@@ -228,13 +220,13 @@ impl DuoWc {
         info!(device = name, "pointer device");
     }
 
-    /// A libinput device went: the last pointer device takes the seat's
+    /// A counted pointer device went: the last one takes the seat's
     /// pointer with it.
-    pub fn pointer_device_removed(&mut self, device: &libinput::Device) {
-        if !self.pointer.devices.remove(device.sysname()) {
+    pub fn pointer_device_removed(&mut self, sysname: &str, name: &str) {
+        if !self.pointer.devices.remove(sysname) {
             return;
         }
-        info!(device = %device.name(), "pointer device gone");
+        info!(device = name, "pointer device gone");
         if self.pointer.devices.is_empty() && self.seat.get_pointer().is_some() {
             self.desk.drag = None;
             self.pointer.held.clear();

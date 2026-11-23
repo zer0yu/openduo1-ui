@@ -521,6 +521,10 @@ pub struct DuoWc {
     /// zphoc_device_state_v1, the hardware keyboards (phosh-osk-stub;
     /// guarded): [`crate::devicestate`].
     pub device_state: crate::devicestate::DeviceState,
+    /// The physical input devices' registry: what is plugged and what it
+    /// counts as — the layout rules' keyboard and pointer availabilities
+    /// ([`crate::devicereg`]).
+    pub devices: crate::devicereg::DeviceRegistry,
     /// Edge swipes are recognised (the config's `edge_swipe`).
     pub edge_swipe: bool,
     /// Touches held at an edge, by seat slot.

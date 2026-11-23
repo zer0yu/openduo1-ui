@@ -294,23 +294,38 @@ pub fn handle(state: &mut DuoWc, event: InputEvent<LibinputInputBackend>) {
                 return;
             }
             crate::tablet::device_added(state, &device);
-            // A keyboard one can type on (a Bluetooth one): the on-screen
-            // keyboard stays folded while it is there (crate::devicestate).
-            let typing = crate::devicestate::is_typing_keyboard(
-                device.has_capability(DeviceCapability::Keyboard),
-                |key| device.keyboard_has_key(key).ok(),
-            );
-            state.device_state.device_added(device.sysname(), &device.name(), typing);
-            // A mouse or a touchpad: the seat's pointer (crate::pointer).
-            state.pointer_device_added(&device);
-            // Laptop mode's keyboard panel follows what is plugged.
+            // The registry classifies it (crate::devicereg): a keyboard
+            // one can type on keeps the on-screen keyboard folded
+            // (crate::devicestate), a counted pointer is the seat's
+            // (crate::pointer), and laptop mode's deck follows what is
+            // plugged.
+            let changed = state.devices.add(&device);
+            if let Some(class) = changed.class {
+                state.device_state.device_added(
+                    device.sysname(),
+                    &device.name(),
+                    class == crate::devicereg::Class::Keyboard,
+                );
+            }
+            for (sysname, name) in &changed.pointer_added {
+                state.pointer_device_added(sysname, name);
+            }
+            for (sysname, name) in &changed.pointer_removed {
+                state.pointer_device_removed(sysname, name);
+            }
             state.laptop_input_devices_changed();
         }
         InputEvent::DeviceRemoved { device } => {
             crate::tablet::device_removed(state, &device);
             crate::penbutton::device_removed(&device);
+            let changed = state.devices.remove(device.sysname());
             state.device_state.device_removed(device.sysname());
-            state.pointer_device_removed(&device);
+            for (sysname, name) in &changed.pointer_removed {
+                state.pointer_device_removed(sysname, name);
+            }
+            for (sysname, name) in &changed.pointer_added {
+                state.pointer_device_added(sysname, name);
+            }
             state.laptop_input_devices_changed();
         }
         // A mouse or a touchpad (crate::pointer); only the devices taken as

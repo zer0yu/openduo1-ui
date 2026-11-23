@@ -41,6 +41,7 @@ pub mod trust;
 
 mod backend;
 mod capture;
+mod devicereg;
 mod devicestate;
 mod frames;
 mod fx;
@@ -299,6 +300,7 @@ pub fn run(options: cli::Options) -> Result<()> {
         }),
         wlr_toplevels: Default::default(),
         device_state: Default::default(),
+        devices: Default::default(),
         edge_swipe: config.edge_swipe,
         held_touches: Default::default(),
         swipes: Default::default(),

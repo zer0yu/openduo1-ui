@@ -64,20 +64,6 @@ pub const VERSION: u32 = 2;
 /// The `keyboard` capability bit (since version 2).
 pub const CAPABILITY_KEYBOARD: u32 = 4;
 
-/// evdev codes (linux/input-event-codes.h) a keyboard one can type on has.
-const KEY_A: u32 = 30;
-const KEY_Z: u32 = 44;
-const KEY_SPACE: u32 = 57;
-const KEY_ENTER: u32 = 28;
-
-/// Whether a libinput device is a keyboard one can type on: it has the
-/// keyboard capability and the letter, space and enter keys
-/// (`keyboard_has_key`: None when libinput cannot tell). The power key,
-/// the volume keys and a headset's buttons are keyboards with none of them.
-pub fn is_typing_keyboard(keyboard: bool, has_key: impl Fn(u32) -> Option<bool>) -> bool {
-    keyboard && [KEY_A, KEY_Z, KEY_SPACE, KEY_ENTER].into_iter().all(|key| has_key(key) == Some(true))
-}
-
 /// The capability bits a client of `version` is told: the keyboard bit only
 /// from version 2 (it did not exist before).
 pub fn capabilities(hw_keyboard: bool, version: u32) -> u32 {
@@ -109,13 +95,6 @@ impl DeviceState {
     /// Whether a hardware keyboard is attached.
     pub fn hw_keyboard(&self) -> bool {
         !self.keyboards.is_empty() || self.laptop
-    }
-
-    /// Whether a *plugged* keyboard one can type on is attached (the
-    /// laptop mode's own keyboard panel does not count): laptop mode
-    /// suspends its virtual deck while one is (crate::laptopmode).
-    pub fn ext_keyboard(&self) -> bool {
-        !self.keyboards.is_empty()
     }
 
     /// Laptop mode's keyboard panel came or went: it counts as a hardware
@@ -250,41 +229,6 @@ impl Dispatch<ZphocLidSwitchV1, ()> for DuoWc {
 mod tests {
     use super::*;
 
-    /// A device's keys, as libinput's keyboard_has_key would answer.
-    fn keys(present: &[u32]) -> impl Fn(u32) -> Option<bool> + '_ {
-        move |k| Some(present.contains(&k))
-    }
-
-    #[test]
-    fn a_full_keyboard_counts() {
-        // A Bluetooth keyboard: letters, space, enter.
-        assert!(is_typing_keyboard(true, keys(&[KEY_A, KEY_Z, KEY_SPACE, KEY_ENTER, 1, 2])));
-    }
-
-    #[test]
-    fn the_phones_own_keys_do_not() {
-        // gpio-keys (volume up 115), pmic_pwrkey (power 116), pmic_resin
-        // (volume down 114), the headset jack (play/pause 164, volume):
-        // keyboards to libinput, none can type (/proc/bus/input/devices on
-        // the phone, 2026-11-09).
-        assert!(!is_typing_keyboard(true, keys(&[115])));
-        assert!(!is_typing_keyboard(true, keys(&[116])));
-        assert!(!is_typing_keyboard(true, keys(&[114])));
-        assert!(!is_typing_keyboard(true, keys(&[113, 114, 115, 164, 226])));
-    }
-
-    #[test]
-    fn a_number_pad_does_not() {
-        // Digits and enter, no letters.
-        assert!(!is_typing_keyboard(true, keys(&[KEY_ENTER, 71, 72, 73, 79, 80, 81, 82])));
-    }
-
-    #[test]
-    fn not_a_keyboard_or_unknown_does_not() {
-        assert!(!is_typing_keyboard(false, keys(&[KEY_A, KEY_Z, KEY_SPACE, KEY_ENTER])));
-        assert!(!is_typing_keyboard(true, |_| None));
-    }
-
     #[test]
     fn the_keyboard_bit_is_for_version_2() {
         assert_eq!(capabilities(true, 2), CAPABILITY_KEYBOARD);
@@ -293,17 +237,18 @@ mod tests {
     }
 
     #[test]
-    fn the_laptop_panel_is_not_an_external_keyboard() {
-        // The virtual deck counts for the OSK's hardware-keyboard bit but
-        // must not suspend itself.
+    fn the_laptop_panel_counts_but_is_not_a_plugged_one() {
+        // The virtual deck counts for the OSK's hardware-keyboard bit;
+        // plugged typing keyboards are what the device registry files
+        // (`device_added`'s `typing` comes from its class).
         let mut ds = DeviceState::default();
         ds.set_laptop_keyboard(true);
         assert!(ds.hw_keyboard());
-        assert!(!ds.ext_keyboard());
         ds.device_added("event17", "BT keyboard", true);
-        assert!(ds.ext_keyboard());
         ds.device_removed("event17");
-        assert!(!ds.ext_keyboard());
+        // A keyboard gone while the deck is up: still a hardware
+        // keyboard to the OSK.
+        assert!(ds.hw_keyboard());
     }
 
     #[test]

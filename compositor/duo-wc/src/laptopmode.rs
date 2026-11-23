@@ -647,24 +647,17 @@ impl DuoWc {
         self.pointer.devices.iter().any(|d| d != POINTER_DEVICE)
     }
 
-    /// A keyboard one can type on's availability: the devices the input
-    /// side counted, not the seat's keyboard capability (a virtual one is
-    /// not a plugged one).
+    /// A keyboard one can type on's availability: the device registry's
+    /// count of real devices, not the seat's keyboard capability (a
+    /// virtual one is not a plugged one).
     fn keyboard_availability(&self) -> laptop::Availability {
-        if self.device_state.ext_keyboard() {
-            laptop::Availability::Present
-        } else {
-            laptop::Availability::Absent
-        }
+        self.devices.keyboard_availability()
     }
 
-    /// A hardware pointer's availability (as `laptop_ext_pointer`, typed).
+    /// A hardware pointer's availability: the device registry's count
+    /// (a keyboard's control collections are not a mouse).
     fn pointer_availability(&self) -> laptop::Availability {
-        if self.laptop_ext_pointer() {
-            laptop::Availability::Present
-        } else {
-            laptop::Availability::Absent
-        }
+        self.devices.pointer_availability()
     }
 
     /// The layout the rules resolve to ([`laptop::resolve_layout`]): the

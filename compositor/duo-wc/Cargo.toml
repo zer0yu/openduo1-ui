@@ -24,6 +24,9 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 # tree already (wayland-server, wayland-protocols), at the same versions.
 bitflags = "2"
 wayland-scanner = "0.31"
+# Smithay re-exports it; the direct dep asks for the 1.26 API
+# (libinput_device_get_id_bustype: a device's bus in the registry).
+input = { version = "0.10", features = ["libinput_1_26"] }
 
 # Pinned to one revision. Bump deliberately.
 [dependencies.smithay]

@@ -1172,6 +1172,9 @@ fn dispatch(state: &mut DuoWc, request: Request) -> Result<serde_json::Value> {
                 "splits": state.split_summaries(),
                 "laptop": state.laptop_summary(),
                 "keyboard": state.keyboard_summary(),
+                // The physical input devices and what they count as
+                // (crate::devicereg): the layout rules' availabilities.
+                "devices": state.devices.summary(),
                 "displays": state.displays_summary(),
                 "pen": crate::tablet::summary(),
                 // Back to front.

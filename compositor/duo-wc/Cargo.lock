@@ -258,6 +258,7 @@ dependencies = [
  "anyhow",
  "bitflags",
  "calloop",
+ "input",
  "libc",
  "png",
  "serde",
@@ -444,6 +445,7 @@ dependencies = [
  "bitflags",
  "input-sys",
  "libc",
+ "log",
  "udev",
 ]
 
