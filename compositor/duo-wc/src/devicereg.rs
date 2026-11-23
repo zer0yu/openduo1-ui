@@ -674,4 +674,37 @@ mod tests {
         assert_eq!(reg.keyboard_availability(), Availability::Absent);
         assert!(changed.keyboard_changed);
     }
+
+    /// The compositor's apply share of device-event → layout revision
+    /// (P6): classify and file the node, read the availability, resolve
+    /// the layout, take the roles — all before the DRM work, which is the
+    /// device-measured rest. Not a gate (machines differ), a probe:
+    /// `cargo test apply_path_latency -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn apply_path_latency() {
+        use std::time::Instant;
+        let mut reg = DeviceRegistry::default();
+        let mut us = 0u128;
+        for i in 0..10_000usize {
+            let sysname = format!("event{}", i % 8);
+            let t = Instant::now();
+            reg.add_facts(keyboard(&sysname, "dock keyboard", 1 + i % 4, Source::Usb));
+            let keyboard = reg.keyboard_availability();
+            let layout = crate::laptop::resolve_layout(true, crate::laptop::LayoutPref::Auto, keyboard);
+            std::hint::black_box(crate::laptop::panel_roles(true, layout, "DSI-1", "DSI-2"));
+            us += t.elapsed().as_micros();
+            let t = Instant::now();
+            reg.remove(&sysname);
+            let keyboard = reg.keyboard_availability();
+            let layout = crate::laptop::resolve_layout(true, crate::laptop::LayoutPref::Auto, keyboard);
+            std::hint::black_box(crate::laptop::panel_roles(true, layout, "DSI-1", "DSI-2"));
+            us += t.elapsed().as_micros();
+        }
+        eprintln!(
+            "20_000 device-add/remove + resolve + role cycles: {} µs ({} ns each)",
+            us,
+            us * 1000 / 20_000
+        );
+    }
 }
