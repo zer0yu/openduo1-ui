@@ -421,6 +421,11 @@ class Helper(unittest.TestCase):
         self.assertEqual(helper.laptop_request(["keys", "DSI-1"]), {"keys": "DSI-1"})
         self.assertEqual(helper.laptop_request(["deck", "full"]), {"deck": "full"})
         self.assertEqual(helper.laptop_request(["deck", "touchpad"]), {"deck": "touchpad"})
+        self.assertEqual(helper.laptop_request(["layout", "auto"]), {"layout": "auto"})
+        self.assertEqual(
+            helper.laptop_request(["layout", "dual_display"]), {"layout": "dual_display"}
+        )
+        self.assertEqual(helper.laptop_request(["layout", "input_deck"]), {"layout": "input_deck"})
         for bad in (
             [],
             ["maybe"],
@@ -430,6 +435,8 @@ class Helper(unittest.TestCase):
             ["keys", "DSI-1", "x"],
             ["deck"],
             ["deck", "half"],
+            ["layout"],
+            ["layout", "both"],
         ):
             self.assertIsNone(helper.laptop_request(bad), bad)
 

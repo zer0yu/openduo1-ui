@@ -26,6 +26,37 @@ def summary(state):
     return None
 
 
+def effective(state):
+    """duo-wc's resolved `effective` layout while laptop mode is on:
+    "virtual_input" (the deck is the keyboard) or "dual_display" (both
+    panels desktops), "mobile" while off. A duo-wc too old to say it
+    derives it from `deck_suspended` (the suspend was a keyboard's)."""
+    lt = summary(state)
+    if not lt:
+        return "mobile"
+    if lt.get("effective") in ("virtual_input", "dual_display"):
+        return lt["effective"]
+    return "dual_display" if lt.get("deck_suspended") else "virtual_input"
+
+
+def deck_present(state):
+    """The input deck presents (the keyboard panel is the keyboard):
+    VirtualInput only — in dual display no deck, no key labels, no deck
+    controls, and the system OSK is back on its mobile rules."""
+    return effective(state) == "virtual_input"
+
+
+def keyboard_present(state):
+    """duo-wc's `laptop.keyboard` says a keyboard one can type on is
+    plugged; an older duo-wc infers it from the suspend it caused."""
+    lt = summary(state)
+    if not lt:
+        return False
+    if lt.get("keyboard") in ("present", "absent", "unknown"):
+        return lt["keyboard"] == "present"
+    return bool(lt.get("deck_suspended"))
+
+
 def keys_panel(state):
     """The keyboard panel while laptop mode shows its deck there, else
     None — also None while the deck is suspended (a hardware keyboard is

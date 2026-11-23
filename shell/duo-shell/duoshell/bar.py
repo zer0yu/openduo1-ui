@@ -236,21 +236,22 @@ class StatusBar(Gtk.Window):
         charging = state in ("Charging", "Full")
         self.battery.set_tooltip_text(_("Charging") if charging else _("On battery"))
 
-        laptop_on = laptopmodel.summary(self.shell.wc_state) is not None
+        deck = laptopmodel.deck_present(self.shell.wc_state)
         if oskpolicy.button_lit(
             st.get("keyboard"),
             st.get("osk_away"),
             st.get("osk_output"),
             self.connector(),
-            laptop_on,
+            deck,
         ):
             self.keyboard.add_css_class("on")
         else:
             self.keyboard.remove_css_class("on")
-        # In laptop mode the deck, not the OSK, is the keyboard: the button
-        # greys and says why instead of summoning nothing (spec 43.4).
-        self.keyboard.set_sensitive(not laptop_on)
-        if laptop_on:
+        # While the input deck presents it, not the OSK, is the keyboard:
+        # the button greys and says why (spec 43.4). In dual display it
+        # summons the manual overlay on the focused output again.
+        self.keyboard.set_sensitive(not deck)
+        if deck:
             # Translators: the greyed keyboard button's hint in laptop mode.
             keyboard_tip = _("Keyboard — the laptop deck is in use")
         else:
@@ -263,7 +264,7 @@ class StatusBar(Gtk.Window):
         # when the voice path is broken, lit while it captures.
         mic_shown, mic_ok, mic_lit = oskpolicy.mic_affordance(
             bool(st.get("keyboard")) and st.get("osk_output") == self.connector(),
-            laptop_on,
+            deck,
             st.get("voice_state", ""),
             st.get("mic_ok", False),
             st.get("voice_im", ""),

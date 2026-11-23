@@ -19,16 +19,33 @@ from duoshell.oskpolicy import (  # noqa: E402
 
 class Drive(unittest.TestCase):
     def test_a_focused_field_shows(self):
-        self.assertTrue(drive(True, False, False, False))
+        self.assertTrue(drive(True, False, False, "mobile", "absent"))
 
     def test_no_field_hides(self):
-        self.assertFalse(drive(False, False, False, False))
-        self.assertFalse(drive(None, False, False, False))
+        self.assertFalse(drive(False, False, False, "mobile", "absent"))
+        self.assertFalse(drive(None, False, False, "mobile", "absent"))
 
-    def test_put_away_locked_or_laptop_stay_hidden(self):
-        self.assertFalse(drive(True, True, False, False))
-        self.assertFalse(drive(True, False, True, False))
-        self.assertFalse(drive(True, False, False, True))
+    def test_put_away_locked_or_a_deck_stay_hidden(self):
+        self.assertFalse(drive(True, True, False, "mobile", "absent"))
+        self.assertFalse(drive(True, False, True, "mobile", "absent"))
+        # The input deck types: no field summons a second keyboard.
+        self.assertFalse(drive(True, False, False, "virtual_input", "absent"))
+
+    def test_dual_display_with_a_keyboard_hides(self):
+        # The physical keyboard types; the field's summon does not draw
+        # an OSK over the desktops.
+        self.assertFalse(drive(True, False, False, "dual_display", "present"))
+
+    def test_dual_display_without_one_keeps_the_summon(self):
+        # A forced dual display with no keyboard (or an unreadable one)
+        # keeps the way to type.
+        self.assertTrue(drive(True, False, False, "dual_display", "absent"))
+        self.assertTrue(drive(True, False, False, "dual_display", "unknown"))
+
+    def test_mobile_with_a_keyboard_keeps_the_platform_rule(self):
+        # duo-wc does not gate the mobile OSK on a physical keyboard —
+        # the keyboard folds it client-side, the drive stays the field's.
+        self.assertTrue(drive(True, False, False, "mobile", "present"))
 
 
 class Lit(unittest.TestCase):
@@ -50,7 +67,7 @@ class Lit(unittest.TestCase):
         self.assertTrue(button_lit(True, False, None, "DSI-1", False))
         self.assertTrue(button_lit(True, False, None, "DSI-2", False))
 
-    def test_laptop_mode_is_lit_nowhere(self):
+    def test_the_input_deck_is_lit_nowhere(self):
         # The laptop deck types: duo-wc shows no OSK (osk_output None, same
         # as the task overview's), the keyboard still says visible; the
         # greyed button does not claim it.
@@ -58,13 +75,19 @@ class Lit(unittest.TestCase):
         self.assertFalse(button_lit(True, False, None, "DSI-2", True))
         self.assertFalse(button_lit(False, False, None, "DSI-1", True))
 
+    def test_dual_display_lights_the_overlay(self):
+        # The deck gone, a summoned OSK on this panel lights the button
+        # again (deck=False: dual display or laptop off alike).
+        self.assertTrue(button_lit(True, False, "DSI-2", "DSI-2", False))
+
 
 class Tile(unittest.TestCase):
-    def test_laptop_mode_greys_and_says_why(self):
+    def test_the_input_deck_greys_and_says_why(self):
         self.assertEqual(tile(True, True), (False, "Laptop mode"))
         self.assertEqual(tile(True, False), (False, "Laptop mode"))
 
-    def test_outside_laptop_the_osk_state_shows(self):
+    def test_off_the_deck_the_osk_state_shows(self):
+        # Outside laptop mode and in dual display alike: the manual entry.
         self.assertEqual(tile(False, True), (True, "Shown"))
         self.assertEqual(tile(False, False), (True, "Hidden"))
 
@@ -110,8 +133,9 @@ class MicAffordance(unittest.TestCase):
     def test_hidden_without_the_osk(self):
         self.assertEqual(mic_affordance(False, False, "ready", True), (False, False, False))
 
-    def test_hidden_in_laptop_mode(self):
-        # The deck's own voice key and strip dot cover it there (44.6).
+    def test_hidden_while_the_deck_presents(self):
+        # The deck's own voice key and strip dot cover it there (44.6);
+        # in dual display (deck=False) the OSK's mic button is back.
         self.assertEqual(mic_affordance(True, True, "ready", True), (False, False, False))
 
     def test_a_voice_error_greys_it(self):
@@ -143,7 +167,7 @@ class MicRelease(unittest.TestCase):
     def test_a_hidden_osk_releases(self):
         self.assertTrue(mic_releases(False, False, False))
 
-    def test_laptop_mode_releases_the_osk_hold(self):
+    def test_the_input_deck_releases_the_osk_hold(self):
         # The watcher stays on for the deck's strip, but duo-vk-mic's
         # hold is the OSK's — the deck dictates through its real Alt_R.
         self.assertTrue(mic_releases(True, True, False))

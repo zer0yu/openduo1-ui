@@ -11,6 +11,11 @@ from .main import Page, _, combo_row, run_async, select_quietly, set_quietly, sw
 
 PANELS = (("DSI-1", _("Left")), ("DSI-2", _("Right")))
 DECKS = (("full", _("Keyboard only")), ("touchpad", _("Keyboard + touchpad")))
+LAYOUTS = (
+    ("auto", _("Automatic")),
+    ("dual_display", _("Two desktops")),
+    ("input_deck", _("Input deck")),
+)
 
 
 class LaptopPage(Page):
@@ -108,6 +113,43 @@ class LaptopPage(Page):
             self.deck_buttons[key] = b
         row.set_child(box)
         self.deck_group.add(row)
+        # The screen layout: what the keyboard screen is — a duo-wc new
+        # enough reports the preference (`layout_pref`); an older one has
+        # the deck only, so the group hides.
+        self.screen_layout_group = self.group(
+            _("Screen layout"),
+            _(
+                "Automatic turns the keyboard screen into a normal desktop while a keyboard "
+                "you can type on is connected, and back to the input deck when it goes — "
+                "unsure stays a deck so a way to type is never lost. A mouse alone keeps "
+                "the deck (it folds only its duplicate touchpad). Forced either way stays."
+            ),
+        )
+        row = Adw.PreferencesRow()
+        row.set_activatable(False)
+        box = Gtk.Box(
+            spacing=6, homogeneous=True, margin_top=8, margin_bottom=8, margin_start=8, margin_end=8
+        )
+        self.layout_buttons = {}
+        first = None
+        for key, label in LAYOUTS:
+            b = Gtk.ToggleButton(label=label)
+            b.set_size_request(-1, 48)
+            if first:
+                b.set_group(first)
+            first = first or b
+            b.connect(
+                "toggled",
+                lambda btn, k=key: (
+                    btn.get_active()
+                    and not self._quiet
+                    and self.helper(["layout", k], _("Could not save the setting"))
+                ),
+            )
+            box.append(b)
+            self.layout_buttons[key] = b
+        row.set_child(box)
+        self.screen_layout_group.add(row)
         self.now = Adw.ActionRow(title=_("Now"))
         g.add(self.now)
         # The deck's keys (spec's Keyboard section): the XKB group in
@@ -174,6 +216,10 @@ class LaptopPage(Page):
         deck = lt.get("deck")
         self.deck_group.set_visible(deck is not None)
         self.deck_buttons.get(deck, self.deck_buttons["full"]).set_active(True)
+        # The screen layout: a duo-wc new enough names the preference.
+        pref = lt.get("layout_pref")
+        self.screen_layout_group.set_visible(pref is not None)
+        self.layout_buttons.get(pref, self.layout_buttons["auto"]).set_active(True)
         self._quiet = False
         # The layout combo follows duo-wc's list and its group in force; one
         # layout has nothing to switch, so the combo is not shown then.
@@ -213,8 +259,14 @@ class LaptopPage(Page):
         self.mic._quiet = False
         select_quietly(self.mic, selected)
         if lt.get("on"):
-            if lt.get("deck_suspended"):
-                self.now.set_subtitle(_("A keyboard is connected: the deck is off"))
+            effective = lt.get("effective") or (
+                "dual_display" if lt.get("deck_suspended") else "virtual_input"
+            )
+            if effective == "dual_display":
+                if lt.get("keyboard") == "present":
+                    self.now.set_subtitle(_("A keyboard is connected: two desktops"))
+                else:
+                    self.now.set_subtitle(_("Two desktops (forced: no keyboard connected)"))
             else:
                 self.now.set_subtitle(
                     _("Desktop on the left screen, keyboard on the right")

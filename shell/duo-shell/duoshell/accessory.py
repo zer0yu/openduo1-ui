@@ -147,7 +147,7 @@ class AccessoryBar(Gtk.Window):
         # voice path is broken, lit while it captures.
         _shown, mic_ok, mic_lit = oskpolicy.mic_affordance(
             True,
-            laptopmodel.summary(self.shell.wc_state) is not None,
+            laptopmodel.deck_present(self.shell.wc_state),
             st.get("voice_state", ""),
             st.get("mic_ok", False),
             st.get("voice_im", ""),

@@ -572,9 +572,10 @@ class QuickMenu(Gtk.Window):
         self.refresh_torch()
 
         kb = bool(st.get("keyboard"))
-        # In laptop mode the input deck, not the OSK, is the keyboard: the
-        # tile greys and says so instead of toggling nothing (spec 43.4).
-        sensitive, sub = oskpolicy.tile(laptopmodel.summary(wcs) is not None, kb)
+        # While the input deck presents it, not the OSK, is the keyboard:
+        # the tile greys and says so (spec 43.4); in dual display it is
+        # the manual-OSK entry again (an overlay, the roles unchanged).
+        sensitive, sub = oskpolicy.tile(laptopmodel.deck_present(wcs), kb)
         labels = {
             "Shown": _("Shown"),
             "Hidden": _("Hidden"),

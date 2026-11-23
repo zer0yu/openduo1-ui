@@ -202,10 +202,14 @@ impl DuoWc {
     }
 
     /// Whether the on-screen keyboard is out of sight and touch now: put
-    /// away (crate::oskleave) or held back at its start, or laptop mode is
-    /// on (its keyboard panel is the keyboard).
+    /// away (crate::oskleave) or held back at its start, or the laptop
+    /// input deck is the keyboard (`VirtualInput` — never a second one;
+    /// [`laptop::osk_presentation`]). In dual display it is not suppressed:
+    /// a hardware keyboard folds it client-side, and a manual summon (or
+    /// a focused field with none plugged) gets the focused output's
+    /// overlay without changing the panel roles.
     pub fn osk_hidden(&self) -> bool {
-        self.osk_put_away() || self.laptop_on()
+        self.osk_put_away() || laptop::deck_present(self.laptop_effective())
     }
 
     /// Whether a touch going down on `output` is the keyboard panel's.

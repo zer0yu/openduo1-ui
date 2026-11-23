@@ -669,8 +669,8 @@ class Shell:
         the held helper key lets go too."""
         keyboard = getattr(self, "keyboard", None)
         osk_up = keyboard is not None and bool(keyboard.visible)
-        laptop_on = laptopmodel.summary(self.wc_state) is not None
-        on = laptopmodel.keys_panel(self.wc_state) is not None or (osk_up and not laptop_on)
+        deck = laptopmodel.deck_present(self.wc_state)
+        on = laptopmodel.keys_panel(self.wc_state) is not None or (osk_up and not deck)
         voice = self._voice()
         voice.set_enabled(on)
         self.state["voice_state"] = voice.state
@@ -680,9 +680,9 @@ class Shell:
         self.state["voice_im"] = voice.im
         self.state["voice_mode"] = voice.mode
         # The held helper key lets go when the watcher stops, and also
-        # when laptop mode or the lock screen replaces the OSK it came
+        # when the input deck or the lock screen replaces the OSK it came
         # from (oskpolicy.mic_releases).
-        if oskpolicy.mic_releases(on, laptop_on, bool((self.wc_state or {}).get("locked"))):
+        if oskpolicy.mic_releases(on, deck, bool((self.wc_state or {}).get("locked"))):
             self.mic.release()
 
     def sync_laptop(self):
@@ -1084,9 +1084,11 @@ class Shell:
         """The bar's keyboard button: hides the keyboard if it is shown on
         this panel, otherwise shows it (duo-wc puts it on the panel of the
         keyboard focus, which the tap on this bar just moved here)."""
-        if laptopmodel.summary(self.wc_state) is not None:
-            # The button greys in laptop mode; a stale click still must not
-            # summon an OSK the laptop deck replaced (spec 43.2).
+        if laptopmodel.deck_present(self.wc_state):
+            # The button greys while the deck presents; a stale click still
+            # must not summon an OSK the input deck replaced (spec 43.2).
+            # In dual display it is the manual OSK entry: the compositor
+            # puts the overlay on the focused output, the roles unchanged.
             return
         hide = oskpolicy.button_hides(self.osk_history, GLib.get_monotonic_time() / 1e6, connector)
         if not hide:
@@ -1603,11 +1605,13 @@ class Shell:
         if not self.im_driven:
             return
         st = self.wc_state or {}
+        lt = laptopmodel.summary(st) or {}
         want = oskpolicy.drive(
             bool(st.get("osk_wanted")),
             bool(st.get("osk_away")),
             bool(st.get("locked")),
-            laptopmodel.summary(st) is not None,
+            laptopmodel.effective(st),
+            lt.get("keyboard") or ("present" if lt.get("deck_suspended") else "absent"),
         )
         if want != self._osk_driven:
             self._osk_driven = want

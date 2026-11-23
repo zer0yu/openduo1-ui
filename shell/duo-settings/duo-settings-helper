@@ -52,6 +52,10 @@
     duo-settings-helper laptop deck full|touchpad
                                                 its input deck: the whole panel a keyboard,
                                                 or keys over a touchpad (duo-wc keeps it)
+    duo-settings-helper laptop layout auto|dual_display|input_deck
+                                                what the keyboard screen is: auto follows
+                                                a plugged keyboard, or forced either way
+                                                (duo-wc keeps it)
     duo-settings-helper keyboard layout NAME  the seat's XKB group in force (the laptop
                                                 deck's and a keyboard's alike), live
     duo-settings-helper display on_connect ask|desk|mirror
@@ -560,6 +564,12 @@ def laptop_request(args):
         return {"keys": args[1]}
     if len(args) == 2 and args[0] == "deck" and args[1] in ("full", "touchpad"):
         return {"deck": args[1]}
+    if len(args) == 2 and args[0] == "layout" and args[1] in (
+        "auto",
+        "dual_display",
+        "input_deck",
+    ):
+        return {"layout": args[1]}
     return None
 
 

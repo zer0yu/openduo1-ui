@@ -53,6 +53,12 @@ Development state: `0.1.0-dev`. The first public release will be 0.1.0.
   `presented_revision` in the state. No cross-CRTC atomic commit is
   assumed; the deck's virtual pointer device now leaves the seat with
   the deck (dual display has none) and returns with it.
+- The system on-screen keyboard is no longer hidden by laptop mode as
+  such: `osk_hidden` follows the resolved layout, so dual display leaves
+  the OSK on its mobile rules — a hardware keyboard folds it through the
+  device-state bit, and a manual summon or a focused field with none
+  plugged gets the focused output's overlay without changing the panel
+  roles.
 - The device registry (`devicereg::DeviceRegistry`) files every libinput
   node by its device group: a physical device's keyboard and pointer nodes
   classify together, a composite keyboard+trackpad counts as both, and a
@@ -76,6 +82,15 @@ Development state: `0.1.0-dev`. The first public release will be 0.1.0.
   callback.
 
 ### Shell & Settings
+- The keyboard button and the quick-menu Keyboard tile follow the
+  resolved layout, not "laptop mode is on": greyed only while the input
+  deck presents, and in dual display they are the manual-OSK entry again
+  (an overlay on the focused output). The fcitx-ime OSK drive also
+  honors a physical keyboard in dual display — and keeps a way to type
+  when none is connected or its keys are unreadable.
+- Settings > Laptop mode gains a **Screen layout** group (Automatic /
+  Two desktops / Input deck, `duo-settings-helper laptop layout`) and
+  the "Now" row names the effective layout.
 - Touch-first home screen, app drawer, on-screen keyboard with word completion
   and Hungarian accents, lock screen with PIN.
 - Settings: network, display, appearance (light/dark), battery, sound, mobile

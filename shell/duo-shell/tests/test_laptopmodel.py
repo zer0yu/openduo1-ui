@@ -237,6 +237,51 @@ class Panels(unittest.TestCase):
         self.assertEqual(lm.desk_panel(st), "DSI-1")
 
 
+class Effective(unittest.TestCase):
+    """laptopmodel.effective / deck_present / keyboard_present: the
+    resolved layout and the keyboard's availability as duo-wc reports
+    them, with the older-state fallback."""
+
+    def test_the_reported_effective_wins(self):
+        st = state()
+        st["laptop"]["effective"] = "dual_display"
+        st["laptop"]["deck_suspended"] = False  # a stale flag loses
+        self.assertEqual(lm.effective(st), "dual_display")
+        self.assertFalse(lm.deck_present(st))
+        st["laptop"]["effective"] = "virtual_input"
+        self.assertEqual(lm.effective(st), "virtual_input")
+        self.assertTrue(lm.deck_present(st))
+
+    def test_off_is_mobile(self):
+        self.assertEqual(lm.effective(state(on=False)), "mobile")
+        self.assertEqual(lm.effective({}), "mobile")
+        self.assertEqual(lm.effective(None), "mobile")
+        self.assertFalse(lm.deck_present(state(on=False)))
+
+    def test_an_older_duo_wc_derives_it_from_the_suspend(self):
+        # No `effective` in the state (the fixture): the suspend was a
+        # keyboard's — dual display then, the deck else.
+        self.assertEqual(lm.effective(state()), "virtual_input")
+        st = state()
+        st["laptop"]["deck_suspended"] = True
+        self.assertEqual(lm.effective(st), "dual_display")
+
+    def test_the_keyboard_availability(self):
+        st = state()
+        st["laptop"]["keyboard"] = "present"
+        self.assertTrue(lm.keyboard_present(st))
+        st["laptop"]["keyboard"] = "absent"
+        self.assertFalse(lm.keyboard_present(st))
+        st["laptop"]["keyboard"] = "unknown"
+        self.assertFalse(lm.keyboard_present(st))
+        # The older-state fallback: the suspend was a keyboard's.
+        st2 = state()
+        self.assertFalse(lm.keyboard_present(st2))
+        st2["laptop"]["deck_suspended"] = True
+        self.assertTrue(lm.keyboard_present(st2))
+        self.assertFalse(lm.keyboard_present(state(on=False)))
+
+
 class Tile(unittest.TestCase):
     def test_the_quick_menu_tile(self):
         self.assertEqual(lm.tile(dict(state(), pose="dual")), (True, True, "On"))
