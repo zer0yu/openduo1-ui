@@ -33,13 +33,25 @@ Development state: `0.1.0-dev`. The first public release will be 0.1.0.
   the Full Keyboard and Keyboard + Touchpad decks live, and an input-method
   cell that cycles the shell's `English keyboard → WowType 拼音·中 →
   WowType 拼音·EN` cycle over Fcitx5/WowType D-Bus (`laptop_ime` IPC event).
-- Laptop Mode follows the devices plugged in: a keyboard one can type on
-  suspends the virtual deck and its panel becomes a normal workspace again
-  (the deck returns when it goes); a mouse or a trackpad presents a
-  Keyboard + Touchpad preference as Keyboard only while it is connected
-  (the preference is kept). The state publishes `ext_pointer` and
-  `deck_suspended`; Duo Settings > Laptop mode names the two decks
-  Keyboard only / Keyboard + touchpad and says why the deck is off.
+- Laptop Mode resolves its layout from one rule (`laptop::resolve_layout`):
+  the `laptop_layout` preference (`auto`/`dual_display`/`input_deck`, a new
+  `duoctl set_laptop ... layout` argument, kept in the state file) folded
+  with the device registry's three-state keyboard/pointer availability. In
+  `auto` a keyboard one can type on resolves dual display — the deck
+  suspends and its panel becomes a normal workspace again (the deck
+  returns when the keyboard goes) — and a pointer with no keyboard keeps
+  virtual input but presents a Keyboard + Touchpad preference as Keyboard
+  only while it is connected (the preference is kept). The state publishes
+  `ext_pointer`, `deck_suspended` and the registry under `devices`; Duo
+  Settings > Laptop mode names the two decks Keyboard only / Keyboard +
+  touchpad and says why the deck is off.
+- The device registry (`devicereg::DeviceRegistry`) files every libinput
+  node by its device group: a physical device's keyboard and pointer nodes
+  classify together, a composite keyboard+trackpad counts as both, and a
+  keyboard's consumer-control collection does not turn into a phantom
+  pointer. An unreadable key set is *unknown* (the layout rule fails open
+  to the deck) rather than absent; the phone's volume/power keys and a
+  headset's buttons are keyboards that cannot type and never count.
 - Laptop Mode's deck wears an Apple-like dark look: a near-black tray,
   mid-gray character caps, darker modifier and function caps, near-white
   labels, accent-blue action controls, a green voice key, and soft shadows
