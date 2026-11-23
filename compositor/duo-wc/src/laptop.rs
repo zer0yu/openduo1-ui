@@ -112,6 +112,186 @@ pub fn effective_deck(pref: Deck, ext_pointer: bool) -> Deck {
     }
 }
 
+/// Whether a kind of physical device is plugged (keyboards and pointers
+/// counted apart, [`crate::devicereg`]). Never the seat's aggregated
+/// capabilities: a virtual keyboard is not a plugged keyboard.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Availability {
+    /// At least one trusted device of the kind is there.
+    Present,
+    /// None is there.
+    Absent,
+    /// The inventory could not be read completely or a device could not be
+    /// classified: never silently treated as absent.
+    Unknown,
+}
+
+/// The user's choice of laptop mode's screen layout (`laptop_layout`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LayoutPref {
+    /// Follow the physical keyboard: one plugged, both panels are desktops.
+    #[default]
+    Auto,
+    /// Both panels are desktop outputs whether a keyboard is plugged or
+    /// not (the way out when detection cannot tell: `Availability::Unknown`).
+    DualDisplay,
+    /// The keyboard panel is the input deck whatever is plugged.
+    InputDeck,
+}
+
+impl LayoutPref {
+    /// As the config and the event stream say it.
+    pub fn name(&self) -> &'static str {
+        match self {
+            LayoutPref::Auto => "auto",
+            LayoutPref::DualDisplay => "dual_display",
+            LayoutPref::InputDeck => "input_deck",
+        }
+    }
+
+    /// From the config's or `set_laptop`'s word.
+    pub fn parse(word: &str) -> Option<LayoutPref> {
+        match word {
+            "auto" => Some(LayoutPref::Auto),
+            "dual_display" | "dual" => Some(LayoutPref::DualDisplay),
+            "input_deck" | "deck" => Some(LayoutPref::InputDeck),
+            _ => None,
+        }
+    }
+}
+
+/// How the two panels are used after the rules resolve (the effective
+/// panel role map).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EffectiveLayout {
+    /// Not laptop mode: the panels are the phone's.
+    Mobile,
+    /// The desk panel and the input deck.
+    VirtualInput,
+    /// Two desktop outputs: the desk panel and a normal workspace.
+    DualDisplay,
+}
+
+impl EffectiveLayout {
+    /// As the event stream says it.
+    pub fn name(&self) -> &'static str {
+        match self {
+            EffectiveLayout::Mobile => "mobile",
+            EffectiveLayout::VirtualInput => "virtual_input",
+            EffectiveLayout::DualDisplay => "dual_display",
+        }
+    }
+}
+
+/// The effective layout: laptop mode off is always `Mobile` (a keyboard
+/// never turns the phone into a laptop); on, the preference wins over the
+/// device rules, and `Auto` shows the deck unless a keyboard one can type
+/// on is plugged (`Unknown` fails open: the user keeps a way to type).
+pub fn resolve_layout(laptop_on: bool, pref: LayoutPref, keyboard: Availability) -> EffectiveLayout {
+    if !laptop_on {
+        return EffectiveLayout::Mobile;
+    }
+    match pref {
+        LayoutPref::DualDisplay => EffectiveLayout::DualDisplay,
+        LayoutPref::InputDeck => EffectiveLayout::VirtualInput,
+        LayoutPref::Auto => match keyboard {
+            Availability::Present => EffectiveLayout::DualDisplay,
+            Availability::Absent | Availability::Unknown => EffectiveLayout::VirtualInput,
+        },
+    }
+}
+
+/// Whether the keyboard panel is the input deck (not a workspace): the
+/// complement of the old `deck_suspended` flag.
+pub fn deck_present(layout: EffectiveLayout) -> bool {
+    layout == EffectiveLayout::VirtualInput
+}
+
+/// Whether the deck's virtual touchpad is on the panel: the input deck
+/// is there, the `touchpad` preference asks for it, and no hardware
+/// pointer makes it redundant (`Unknown` shows it: an input path stays).
+pub fn virtual_touchpad(layout: EffectiveLayout, pref: Deck, pointer: Availability) -> bool {
+    deck_present(layout) && effective_deck(pref, pointer == Availability::Present) == Deck::Touchpad
+}
+
+/// How an on-screen keyboard may present on the panels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OskPresentation {
+    /// No on-screen keyboard.
+    Hidden,
+    /// The input deck is the keyboard; a system OSK would be a second
+    /// one, so it is suppressed entirely.
+    InputDeck,
+    /// A layer surface over the focused output: the mobile auto rules,
+    /// or a manual summon in dual display.
+    Overlay,
+}
+
+/// The on-screen keyboard's presentation: never an `InputDeck` away from
+/// the deck layout — in `DualDisplay` a keyboard one can type on auto-hides
+/// it, but a manual summon (the bar's button, the quick menu's tile, the
+/// client's own unfold) still gets the focused-output overlay, and with no
+/// physical keyboard a focused text field summons it too, so a forced dual
+/// display keeps a way to type. `wanted`: a focused, enabled text field
+/// asks for it (the mobile auto rule); `manual`: the user asked for it.
+/// In `Mobile` the platform's own rules apply unchanged (`wanted` covers
+/// the keyboard-connected fold: the client folds on the device-state bit).
+pub fn osk_presentation(
+    layout: EffectiveLayout,
+    keyboard: Availability,
+    wanted: bool,
+    manual: bool,
+) -> OskPresentation {
+    match layout {
+        EffectiveLayout::VirtualInput => OskPresentation::InputDeck,
+        EffectiveLayout::Mobile => {
+            if wanted || manual {
+                OskPresentation::Overlay
+            } else {
+                OskPresentation::Hidden
+            }
+        }
+        EffectiveLayout::DualDisplay => {
+            if manual || (keyboard != Availability::Present && wanted) {
+                OskPresentation::Overlay
+            } else {
+                OskPresentation::Hidden
+            }
+        }
+    }
+}
+
+/// The two panels' resolved roles (the effective panel role map), by
+/// output name. Mobile: both are the phone's panels (`None`s: there is no
+/// primary/secondary split there).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PanelRoles {
+    /// The desk panel (`PrimaryDesktop`): floating windows, the taskbar.
+    pub primary: Option<String>,
+    /// The second desktop output (`SecondaryDesktop`): a normal
+    /// workspace, in `DualDisplay` only.
+    pub secondary: Option<String>,
+    /// The input-deck panel, in `VirtualInput` only.
+    pub input_deck: Option<String>,
+}
+
+/// The panels' roles for a resolved layout (`desk`/`keys` from
+/// [`panels`]: the keyboard panel is the lower one in the laptop posture).
+pub fn panel_roles(laptop_on: bool, layout: EffectiveLayout, desk: &str, keys: &str) -> PanelRoles {
+    if !laptop_on || layout == EffectiveLayout::Mobile {
+        return PanelRoles { primary: None, secondary: None, input_deck: None };
+    }
+    PanelRoles {
+        primary: Some(desk.to_owned()),
+        secondary: (layout == EffectiveLayout::DualDisplay).then(|| keys.to_owned()),
+        input_deck: (layout == EffectiveLayout::VirtualInput).then(|| keys.to_owned()),
+    }
+}
+
 /// What duo-wc.conf says about laptop mode.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Config {
@@ -121,17 +301,25 @@ pub struct Config {
     pub keys: String,
     /// `laptop_deck`: the input deck (`full` or `touchpad`).
     pub deck: Deck,
+    /// `laptop_layout`: the screen layout (auto, dual display or input
+    /// deck), over the device rules.
+    pub layout: LayoutPref,
 }
 
 impl Default for Config {
     fn default() -> Self {
-        Config { auto: false, keys: DEFAULT_KEYS.to_owned(), deck: Deck::default() }
+        Config {
+            auto: false,
+            keys: DEFAULT_KEYS.to_owned(),
+            deck: Deck::default(),
+            layout: LayoutPref::default(),
+        }
     }
 }
 
 impl Config {
     /// The config keys this takes.
-    pub const KEYS: &'static [&'static str] = &["laptop_auto", "laptop_keys", "laptop_deck"];
+    pub const KEYS: &'static [&'static str] = &["laptop_auto", "laptop_keys", "laptop_deck", "laptop_layout"];
 
     /// One `key = value` line.
     pub fn set(&mut self, key: &str, value: &str) -> Result<(), String> {
@@ -152,6 +340,11 @@ impl Config {
             "laptop_deck" => {
                 self.deck = Deck::parse(value)
                     .ok_or_else(|| format!("laptop_deck is full or touchpad, not {value}"))?;
+            }
+            "laptop_layout" => {
+                self.layout = LayoutPref::parse(value).ok_or_else(|| {
+                    format!("laptop_layout is auto, dual_display or input_deck, not {value}")
+                })?;
             }
             other => return Err(format!("unknown key {other}")),
         }
@@ -177,6 +370,11 @@ impl Config {
                         self.deck = deck;
                     }
                 }
+                (Some("layout"), Some(word)) => {
+                    if let Some(layout) = LayoutPref::parse(word) {
+                        self.layout = layout;
+                    }
+                }
                 _ => {}
             }
         }
@@ -186,10 +384,11 @@ impl Config {
     /// The state file's text for these settings.
     pub fn state_text(&self) -> String {
         format!(
-            "auto {}\nkeys {}\ndeck {}\n",
+            "auto {}\nkeys {}\ndeck {}\nlayout {}\n",
             if self.auto { "on" } else { "off" },
             self.keys,
-            self.deck.name()
+            self.deck.name(),
+            self.layout.name()
         )
     }
 }
@@ -1464,6 +1663,16 @@ pub struct Summary {
     /// A keyboard one can type on is plugged: the virtual deck is
     /// suspended and the panel is a normal workspace again.
     pub deck_suspended: bool,
+    /// The screen-layout preference (`laptop_layout`).
+    pub layout_pref: LayoutPref,
+    /// The effective layout the rules resolve to (`mobile`,
+    /// `virtual_input`, `dual_display`): the panel role map.
+    pub effective: EffectiveLayout,
+    /// A keyboard one can type on's availability (per-device
+    /// classification, never the seat's keyboard capability).
+    pub keyboard: Availability,
+    /// A hardware pointer's availability.
+    pub pointer: Availability,
 }
 
 #[cfg(test)]
@@ -1551,7 +1760,11 @@ mod tests {
         c.set("laptop_auto", "on").unwrap();
         c.set("laptop_keys", "DSI-1").unwrap();
         c.set("laptop_deck", "touchpad").unwrap();
-        assert_eq!(c, Config { auto: true, keys: "DSI-1".into(), deck: Deck::Touchpad });
+        c.set("laptop_layout", "input_deck").unwrap();
+        assert_eq!(
+            c,
+            Config { auto: true, keys: "DSI-1".into(), deck: Deck::Touchpad, layout: LayoutPref::InputDeck }
+        );
         assert!(c.set("laptop_auto", "yes").is_err());
         assert!(c.set("laptop_keys", "DP-1").is_err());
         assert!(c.set("laptop_deck", "both").is_err());
@@ -1559,16 +1772,22 @@ mod tests {
 
     #[test]
     fn the_live_settings_are_kept_in_the_state_file() {
-        let c = Config { auto: true, keys: "DSI-1".into(), deck: Deck::Touchpad };
-        assert_eq!(c.state_text(), "auto on\nkeys DSI-1\ndeck touchpad\n");
+        let c = Config {
+            auto: true,
+            keys: "DSI-1".into(),
+            deck: Deck::Touchpad,
+            layout: LayoutPref::DualDisplay,
+        };
+        assert_eq!(c.state_text(), "auto on\nkeys DSI-1\ndeck touchpad\nlayout dual_display\n");
         assert_eq!(Config::default().with_state(&c.state_text()), c);
         // Junk and unknown lines change nothing.
         assert_eq!(Config::default().with_state("keys DP-1\nfoo bar\n\nauto maybe\n"), Config::default());
         // Missing lines keep the config file's.
-        let file = Config { auto: true, keys: "DSI-2".into(), deck: Deck::Touchpad };
+        let file =
+            Config { auto: true, keys: "DSI-2".into(), deck: Deck::Touchpad, layout: LayoutPref::Auto };
         assert_eq!(
             file.clone().with_state("keys DSI-1\n"),
-            Config { auto: true, keys: "DSI-1".into(), deck: Deck::Touchpad }
+            Config { auto: true, keys: "DSI-1".into(), deck: Deck::Touchpad, layout: LayoutPref::Auto }
         );
         // A state file from before the deck setting reads as the default.
         assert_eq!(Config::default().with_state("auto on\n"), Config { auto: true, ..Config::default() });
@@ -2102,5 +2321,171 @@ mod tests {
         assert_eq!(effective_deck(Deck::Touchpad, false), Deck::Touchpad);
         assert_eq!(effective_deck(Deck::Full, true), Deck::Full);
         assert_eq!(effective_deck(Deck::Full, false), Deck::Full);
+    }
+
+    #[test]
+    fn the_effective_layout_follows_the_rules() {
+        type A = Availability;
+        type E = EffectiveLayout;
+        type L = LayoutPref;
+        // (laptop on, laptop_layout, typing keyboard plugged) → layout.
+        let cases: &[(bool, LayoutPref, Availability, EffectiveLayout)] = &[
+            // A keyboard never turns the phone into a laptop: off is
+            // mobile whatever is plugged, whatever the preference.
+            (false, L::Auto, A::Absent, E::Mobile),
+            (false, L::Auto, A::Present, E::Mobile),
+            (false, L::Auto, A::Unknown, E::Mobile),
+            (false, L::DualDisplay, A::Present, E::Mobile),
+            (false, L::InputDeck, A::Absent, E::Mobile),
+            // Auto: a keyboard one can type on gives both panels to the
+            // desktop; none (or a classification that cannot say, failed
+            // open so typing stays possible) keeps the input deck.
+            (true, L::Auto, A::Absent, E::VirtualInput),
+            (true, L::Auto, A::Unknown, E::VirtualInput),
+            (true, L::Auto, A::Present, E::DualDisplay),
+            // Forced dual display wins over the devices (the way out when
+            // detection cannot tell), forced deck over a plugged keyboard.
+            (true, L::DualDisplay, A::Absent, E::DualDisplay),
+            (true, L::DualDisplay, A::Unknown, E::DualDisplay),
+            (true, L::DualDisplay, A::Present, E::DualDisplay),
+            (true, L::InputDeck, A::Present, E::VirtualInput),
+            (true, L::InputDeck, A::Absent, E::VirtualInput),
+            (true, L::InputDeck, A::Unknown, E::VirtualInput),
+        ];
+        for (on, pref, keyboard, want) in cases {
+            assert_eq!(
+                resolve_layout(*on, *pref, *keyboard),
+                *want,
+                "on={on} pref={} keyboard={keyboard:?}",
+                pref.name()
+            );
+        }
+        assert!(deck_present(E::VirtualInput));
+        assert!(!deck_present(E::DualDisplay));
+        assert!(!deck_present(E::Mobile));
+    }
+
+    #[test]
+    fn the_virtual_touchpad_needs_a_deck_and_no_pointer() {
+        type A = Availability;
+        type E = EffectiveLayout;
+        let cases: &[(EffectiveLayout, Deck, Availability, bool)] = &[
+            // Input deck with the `touchpad` preference and no hardware
+            // pointer: the virtual touchpad is on the panel.
+            (E::VirtualInput, Deck::Touchpad, A::Absent, true),
+            // A pointer plugged: the second touchpad goes.
+            (E::VirtualInput, Deck::Touchpad, A::Present, false),
+            // Undecided: keep an input path.
+            (E::VirtualInput, Deck::Touchpad, A::Unknown, true),
+            // `full` has no touchpad part.
+            (E::VirtualInput, Deck::Full, A::Absent, false),
+            (E::VirtualInput, Deck::Full, A::Present, false),
+            // No deck, no virtual touchpad anywhere.
+            (E::DualDisplay, Deck::Touchpad, A::Absent, false),
+            (E::DualDisplay, Deck::Touchpad, A::Present, false),
+            (E::Mobile, Deck::Touchpad, A::Absent, false),
+        ];
+        for (layout, pref, pointer, want) in cases {
+            assert_eq!(
+                virtual_touchpad(*layout, *pref, *pointer),
+                *want,
+                "layout={} pref={} pointer={pointer:?}",
+                layout.name(),
+                pref.name()
+            );
+        }
+    }
+
+    #[test]
+    fn the_osk_presents_by_the_resolved_layout() {
+        type A = Availability;
+        type E = EffectiveLayout;
+        type O = OskPresentation;
+        // (layout, keyboard, wanted, manual) → presentation.
+        let cases: &[(EffectiveLayout, Availability, bool, bool, OskPresentation)] = &[
+            // Mobile keeps the platform's own rules: a focused field or
+            // the user asks, the OSK covers its output.
+            (E::Mobile, A::Absent, false, false, O::Hidden),
+            (E::Mobile, A::Present, true, false, O::Overlay),
+            (E::Mobile, A::Absent, false, true, O::Overlay),
+            // The input deck is the keyboard: a system OSK would be a
+            // second one, whatever asks.
+            (E::VirtualInput, A::Absent, false, false, O::InputDeck),
+            (E::VirtualInput, A::Absent, true, false, O::InputDeck),
+            (E::VirtualInput, A::Absent, false, true, O::InputDeck),
+            // Dual display: a typing keyboard hides the OSK by itself
+            // (even with a field asking) but never bars it — a manual
+            // summon gets the focused-output overlay.
+            (E::DualDisplay, A::Present, false, false, O::Hidden),
+            (E::DualDisplay, A::Present, true, false, O::Hidden),
+            (E::DualDisplay, A::Present, false, true, O::Overlay),
+            (E::DualDisplay, A::Present, true, true, O::Overlay),
+            // No (or undecided) keyboard in dual display: a focused field
+            // summons it, so a forced layout keeps a way to type.
+            (E::DualDisplay, A::Absent, true, false, O::Overlay),
+            (E::DualDisplay, A::Unknown, true, false, O::Overlay),
+            (E::DualDisplay, A::Absent, false, false, O::Hidden),
+            (E::DualDisplay, A::Unknown, false, false, O::Hidden),
+        ];
+        for (layout, keyboard, wanted, manual, want) in cases {
+            assert_eq!(
+                osk_presentation(*layout, *keyboard, *wanted, *manual),
+                *want,
+                "layout={} keyboard={keyboard:?} wanted={wanted} manual={manual}",
+                layout.name()
+            );
+        }
+    }
+
+    #[test]
+    fn the_panels_take_their_roles() {
+        let none = PanelRoles { primary: None, secondary: None, input_deck: None };
+        assert_eq!(panel_roles(false, EffectiveLayout::Mobile, "DSI-1", "DSI-2"), none);
+        // Laptop mode off is mobile even when a stale layout says else.
+        assert_eq!(panel_roles(false, EffectiveLayout::DualDisplay, "DSI-1", "DSI-2"), none);
+        assert_eq!(
+            panel_roles(true, EffectiveLayout::VirtualInput, "DSI-1", "DSI-2"),
+            PanelRoles { primary: Some("DSI-1".into()), secondary: None, input_deck: Some("DSI-2".into()) }
+        );
+        assert_eq!(
+            panel_roles(true, EffectiveLayout::DualDisplay, "DSI-1", "DSI-2"),
+            PanelRoles { primary: Some("DSI-1".into()), secondary: Some("DSI-2".into()), input_deck: None }
+        );
+        // The other way up (the posture picked DSI-1 for the keys): the
+        // roles follow the names, never hardcoded DSI-2.
+        assert_eq!(
+            panel_roles(true, EffectiveLayout::DualDisplay, "DSI-2", "DSI-1"),
+            PanelRoles { primary: Some("DSI-2".into()), secondary: Some("DSI-1".into()), input_deck: None }
+        );
+    }
+
+    #[test]
+    fn the_layout_pref_is_named_and_parsed() {
+        assert_eq!(LayoutPref::parse("auto"), Some(LayoutPref::Auto));
+        assert_eq!(LayoutPref::parse("dual_display"), Some(LayoutPref::DualDisplay));
+        assert_eq!(LayoutPref::parse("input_deck"), Some(LayoutPref::InputDeck));
+        assert_eq!(LayoutPref::parse("dual"), Some(LayoutPref::DualDisplay));
+        assert_eq!(LayoutPref::parse("split"), None);
+        assert_eq!(serde_json::to_value(LayoutPref::DualDisplay).unwrap(), "dual_display");
+        assert_eq!(LayoutPref::InputDeck.name(), "input_deck");
+        assert_eq!(EffectiveLayout::VirtualInput.name(), "virtual_input");
+    }
+
+    #[test]
+    fn the_layout_pref_rounds_through_config_and_state() {
+        let mut config = Config::default();
+        assert_eq!(config.layout, LayoutPref::Auto);
+        config.set("laptop_layout", "dual_display").unwrap();
+        assert_eq!(config.layout, LayoutPref::DualDisplay);
+        assert!(config.set("laptop_layout", "sideways").is_err());
+        // An old state file without the line keeps the default; a new one
+        // round-trips (an older duo-wc skips a `layout` line it does not
+        // know).
+        let state = config.state_text();
+        assert!(state.contains("layout dual_display"));
+        let again = Config::default().with_state(&state);
+        assert_eq!(again.layout, LayoutPref::DualDisplay);
+        let old = Config::default().with_state("auto on\nkeys DSI-1\n");
+        assert_eq!(old.layout, LayoutPref::Auto);
     }
 }

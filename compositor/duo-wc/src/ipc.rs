@@ -356,6 +356,9 @@ pub enum Request {
         /// `full` or `touchpad`.
         #[serde(default)]
         deck: Option<String>,
+        /// `auto`, `dual_display` or `input_deck` (`laptop_layout`).
+        #[serde(default)]
+        layout: Option<String>,
     },
     /// Whether panels waking together come on in non-blocking commits, one
     /// panel after the other (the config's `atomic_wake`), live.
@@ -1421,7 +1424,13 @@ fn dispatch(state: &mut DuoWc, request: Request) -> Result<serde_json::Value> {
             }
             Ok(serde_json::to_value(state.keyboard_summary())?)
         }
-        Request::SetLaptop { laptop, auto, keys, deck } => {
+        Request::SetLaptop { laptop, auto, keys, deck, layout } => {
+            let layout = layout
+                .map(|l| {
+                    crate::laptop::LayoutPref::parse(&l)
+                        .ok_or_else(|| anyhow::anyhow!("layout is auto, dual_display or input_deck, not {l}"))
+                })
+                .transpose()?;
             let auto = match auto.as_deref() {
                 None => None,
                 Some("on") => Some(true),
@@ -1435,7 +1444,7 @@ fn dispatch(state: &mut DuoWc, request: Request) -> Result<serde_json::Value> {
                         .ok_or_else(|| anyhow::anyhow!("deck is full or touchpad, not {d}"))
                 })
                 .transpose()?;
-            state.set_laptop_config(auto, keys, deck)?;
+            state.set_laptop_config(auto, keys, deck, layout)?;
             match laptop.as_deref() {
                 None => {}
                 Some("on") => state.set_laptop(true, crate::laptop::Origin::Manual)?,

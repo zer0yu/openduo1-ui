@@ -679,8 +679,16 @@ mod tests {
         let c = Config::parse("laptop_auto = on\nlaptop_keys = DSI-1\nlaptop_deck = touchpad\n").unwrap();
         assert_eq!(
             c.laptop,
-            crate::laptop::Config { auto: true, keys: "DSI-1".into(), deck: crate::laptop::Deck::Touchpad }
+            crate::laptop::Config {
+                auto: true,
+                keys: "DSI-1".into(),
+                deck: crate::laptop::Deck::Touchpad,
+                layout: crate::laptop::LayoutPref::Auto,
+            }
         );
+        let c = Config::parse("laptop_layout = dual_display\n").unwrap();
+        assert_eq!(c.laptop.layout, crate::laptop::LayoutPref::DualDisplay);
+        assert!(Config::parse("laptop_layout = sideways\n").is_err());
         assert!(!c.touchpad_drag_lock);
         assert!(Config::parse("touchpad_drag_lock = on\n").unwrap().touchpad_drag_lock);
         assert!(Config::parse("touchpad_drag_lock = maybe\n").is_err());

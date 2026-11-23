@@ -595,9 +595,7 @@ impl crate::keymapsync::KeymapSyncHandler for DuoWc {
         self.vk_held.mods(keyboard.id(), depressed | latched, locked);
         let (held, locked) = self.vk_held.sums();
         let mut keys = Vec::new();
-        self.keymap_sync
-            .vk_mods
-            .edges(held, locked, |code, pressed| keys.push((code, pressed)));
+        self.keymap_sync.vk_mods.edges(held, locked, |code, pressed| keys.push((code, pressed)));
         for (code, pressed) in keys {
             crate::input::key_input(
                 self,

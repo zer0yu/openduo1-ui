@@ -36,12 +36,15 @@
     duoctl set_external on_connect ask|desk|mirror   (what a display plugged in is used as; kept)
     duoctl set_external mirror active|both|DSI-1|DSI-2  (what a mirror shows; kept)
     duoctl set_laptop on|off|toggle [auto on|off] [keys DSI-1|DSI-2] [deck full|touchpad]
+                                       [layout auto|dual_display|input_deck]
     duoctl set_pen [button right_click|off] [dot on|off]   (the pen's barrel button for apps
                                        without tablets, its hover dot; until restart)
                                        (laptop mode: one panel a desk, the other a keyboard
                                         and touchpad; auto: the laptop posture turns it on;
                                         keys: the keyboard panel when the posture does not say;
-                                        deck: the full keyboard, or keys over the touchpad)
+                                        deck: the full keyboard, or keys over the touchpad;
+                                        layout: the screens follow a plugged keyboard (auto),
+                                        always both desktops, or always desk and input deck)
     duoctl set_keyboard layouts de,us [variants ,nodeadkeys]   (the keyboard layouts: the shell
                                        sends the system's list; a plugged keyboard, laptop mode)
     duoctl set_keyboard active next|<n>|<layout>   (the layout in force)
@@ -402,9 +405,9 @@ def main():
         rest = list(args[1:])
         if rest and rest[0] in ("on", "off", "toggle"):
             payload["laptop"] = rest.pop(0)
-        usage = "usage: duoctl set_laptop on|off|toggle [auto on|off] [keys DSI-1|DSI-2] [deck full|touchpad]"
+        usage = "usage: duoctl set_laptop on|off|toggle [auto on|off] [keys DSI-1|DSI-2] [deck full|touchpad] [layout auto|dual_display|input_deck]"
         while rest:
-            if len(rest) < 2 or rest[0] not in ("auto", "keys", "deck"):
+            if len(rest) < 2 or rest[0] not in ("auto", "keys", "deck", "layout"):
                 print(usage)
                 return 2
             payload[rest[0]] = rest[1]

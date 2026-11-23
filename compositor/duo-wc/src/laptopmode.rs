@@ -240,14 +240,15 @@ impl DuoWc {
     }
 
     /// Change laptop mode's settings live (`laptop_auto`, `laptop_keys`,
-    /// `laptop_deck`).
+    /// `laptop_deck`, `laptop_layout`).
     pub fn set_laptop_config(
         &mut self,
         auto: Option<bool>,
         keys: Option<String>,
         deck: Option<laptop::Deck>,
+        layout: Option<laptop::LayoutPref>,
     ) -> anyhow::Result<()> {
-        if auto.is_none() && keys.is_none() && deck.is_none() {
+        if auto.is_none() && keys.is_none() && deck.is_none() && layout.is_none() {
             return Ok(());
         }
         if let Some(keys) = keys {
@@ -266,6 +267,13 @@ impl DuoWc {
         }
         if let Some(deck) = deck {
             self.set_laptop_deck(deck);
+        }
+        if let Some(layout) = layout {
+            if self.laptop.config.layout != layout {
+                info!(layout = layout.name(), "laptop mode: the screen layout changes");
+                self.laptop.config.layout = layout;
+                self.laptop_input_devices_changed();
+            }
         }
         if let Some(path) = state_path() {
             let written = path
@@ -316,7 +324,7 @@ impl DuoWc {
         if !self.laptop_on() {
             return;
         }
-        let suspend = self.device_state.ext_keyboard();
+        let suspend = !laptop::deck_present(self.laptop_effective());
         if suspend != self.laptop.deck_suspended {
             self.laptop_suspend_deck(suspend);
             return;
@@ -356,6 +364,7 @@ impl DuoWc {
     fn laptop_suspend_deck(&mut self, suspend: bool) {
         info!(suspend, "laptop mode: the virtual deck {}", if suspend { "suspends" } else { "is back" });
         self.laptop.deck_suspended = suspend;
+        self.device_state.set_laptop_keyboard(!suspend);
         // Nothing stays down against a layout that is gone.
         self.laptop_touch_cancel();
         for ev in self.laptop.mods.release_all() {
@@ -399,9 +408,10 @@ impl DuoWc {
         self.laptop.layout = None;
         self.laptop.menu = None;
         self.laptop.fn_held = false;
-        // Entering with a keyboard plugged: the deck starts suspended and
-        // the panel is a workspace at once (its windows stay there).
-        self.laptop.deck_suspended = self.device_state.ext_keyboard();
+        // Entering with a keyboard plugged (or the layout forced): the
+        // deck starts suspended and the panel is a workspace at once (its
+        // windows stay there).
+        self.laptop.deck_suspended = !laptop::deck_present(self.laptop_effective());
         self.laptop.gfx.forget("lt/");
         self.laptop_move_to_desk();
         if self.active_output.as_deref() != Some(desk.as_str())
@@ -411,7 +421,11 @@ impl DuoWc {
         }
         self.laptop_build_board();
         self.laptop.group_seen = self.keyboard_active();
-        self.device_state.set_laptop_keyboard(true);
+        // For the on-screen keyboard's hardware-keyboard bit the laptop
+        // panel counts only while it presents the deck: suspended (dual
+        // display), it is a workspace, and with no keyboard plugged at
+        // all a focused field may still unfold an OSK.
+        self.device_state.set_laptop_keyboard(!self.laptop.deck_suspended);
         // The touchpad's pointer, in the middle of the desk.
         self.pointer.devices.insert(POINTER_DEVICE.to_owned());
         if self.seat.get_pointer().is_none() {
@@ -631,6 +645,33 @@ impl DuoWc {
     /// [`POINTER_DEVICE`].
     fn laptop_ext_pointer(&self) -> bool {
         self.pointer.devices.iter().any(|d| d != POINTER_DEVICE)
+    }
+
+    /// A keyboard one can type on's availability: the devices the input
+    /// side counted, not the seat's keyboard capability (a virtual one is
+    /// not a plugged one).
+    fn keyboard_availability(&self) -> laptop::Availability {
+        if self.device_state.ext_keyboard() {
+            laptop::Availability::Present
+        } else {
+            laptop::Availability::Absent
+        }
+    }
+
+    /// A hardware pointer's availability (as `laptop_ext_pointer`, typed).
+    fn pointer_availability(&self) -> laptop::Availability {
+        if self.laptop_ext_pointer() {
+            laptop::Availability::Present
+        } else {
+            laptop::Availability::Absent
+        }
+    }
+
+    /// The layout the rules resolve to ([`laptop::resolve_layout`]): the
+    /// effective panel role map — `DualDisplay` suspends the deck, so
+    /// both panels are desktop outputs.
+    fn laptop_effective(&self) -> laptop::EffectiveLayout {
+        laptop::resolve_layout(self.laptop_on(), self.laptop.config.layout, self.keyboard_availability())
     }
 
     /// The deck the keyboard panel presents: the preference under the
@@ -1088,6 +1129,10 @@ impl DuoWc {
             menu: if on { self.laptop.menu.as_ref().map(laptop::MenuSummary::of) } else { None },
             ext_pointer: on && self.laptop_ext_pointer(),
             deck_suspended: on && self.laptop.deck_suspended,
+            layout_pref: self.laptop.config.layout,
+            effective: self.laptop_effective(),
+            keyboard: self.keyboard_availability(),
+            pointer: self.pointer_availability(),
         }
     }
 
