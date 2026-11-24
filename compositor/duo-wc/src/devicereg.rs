@@ -46,6 +46,7 @@ use tracing::info;
 use crate::laptop::Availability;
 
 /// evdev bustypes (linux/input.h).
+const BUS_0: u32 = 0x00;
 const BUS_USB: u32 = 0x03;
 const BUS_BLUETOOTH: u32 = 0x05;
 const BUS_VIRTUAL: u32 = 0x06;
@@ -106,7 +107,9 @@ impl Source {
             BUS_USB => Source::Usb,
             BUS_BLUETOOTH => Source::Bluetooth,
             BUS_VIRTUAL => Source::Virtual,
-            BUS_I8042 | BUS_HOST => Source::Internal,
+            // BUS_0 is no host wire: platform drivers that never filled
+            // a bustype in (the Duo 1's pm8941 keys, its headset jack).
+            BUS_0 | BUS_I8042 | BUS_HOST => Source::Internal,
             _ => Source::Other,
         }
     }
@@ -581,6 +584,11 @@ mod tests {
 
     #[test]
     fn the_phones_own_devices_never_count() {
+        // A bustype-0 platform device is internal (the Duo 1's pm8941
+        // keys, its headset jack: bus 0 on the phone, 2026-11-24).
+        assert_eq!(Source::of(0), Source::Internal);
+        assert_eq!(Source::of(0x19), Source::Internal);
+        assert_eq!(Source::of(0x03), Source::Usb);
         let mut reg = DeviceRegistry::default();
         // gpio-keys and the PMIC's keys: keyboard-capable platform
         // devices that cannot type — internal.

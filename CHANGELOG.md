@@ -66,6 +66,14 @@ Development state: `0.1.0-dev`. The first public release will be 0.1.0.
   pointer. An unreadable key set is *unknown* (the layout rule fails open
   to the deck) rather than absent; the phone's volume/power keys and a
   headset's buttons are keyboards that cannot type and never count.
+- The registry and the built-in-digitizer list know the Duo 1's own
+  devices: bustype 0 (platform drivers that never filled a bus in, like
+  `pm8941_pwrkey`/`pm8941_resin` and the headset jack) now classifies
+  Internal instead of *other* — it had left `keyboard: "unknown"`
+  permanently — and the Duo 1's SPI touch controllers
+  (`045e:0c01`/`0c02`, "Surface-Duo …" names) join the Duo 2's `0c1d`
+  on the built-in list so they count as the phone's own, not as
+  external input.
 - Laptop Mode's deck wears an Apple-like dark look: a near-black tray,
   mid-gray character caps, darker modifier and function caps, near-white
   labels, accent-blue action controls, a green voice key, and soft shadows

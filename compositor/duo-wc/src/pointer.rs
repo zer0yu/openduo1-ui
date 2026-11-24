@@ -89,10 +89,15 @@ pub struct Pointer {
 
 /// Whether a libinput device is the phone's own digitizer (its HID
 /// collections, which libinput may see as a mouse): never a pointer here.
+/// The Duo 2's is a 045E:0C1D on SPI; the Duo 1's touch controllers are
+/// 045E:0C01 (and the second panel's 045E:0C02), "Surface-Duo" names.
 pub fn is_builtin(name: &str, vendor: u32, product: u32) -> bool {
-    (vendor == 0x045e && product == 0x0c1d)
+    (vendor == 0x045e && matches!(product, 0x0c1d | 0x0c01 | 0x0c02))
         || name.starts_with("spi 045E:0C1D")
+        || name.starts_with("spi 045E:0C01")
+        || name.starts_with("spi 045E:0C02")
         || name.starts_with("Surface Duo 2 ")
+        || name.starts_with("Surface-Duo ")
 }
 
 /// Where a motion from `from` to `to` ends, given the rectangles of the
@@ -956,6 +961,13 @@ mod tests {
         assert!(is_builtin("spi 045E:0C1D", 0x045e, 0x0c1d));
         assert!(is_builtin("spi 045E:0C1D Mouse", 0, 0));
         assert!(is_builtin("Surface Duo 2 Touchscreen Left", 0, 0));
+        // The Duo 1: 045E:0C01 on SPI (the second panel's 0C02 too), its
+        // own devices named "Surface-Duo …" (/proc/bus/input/devices on
+        // the phone, 2026-11-24).
+        assert!(is_builtin("spi 045E:0C01", 0x045e, 0x0c01));
+        assert!(is_builtin("spi 045E:0C01 Touchscreen", 0, 0));
+        assert!(is_builtin("spi 045E:0C02", 0x045e, 0x0c02));
+        assert!(is_builtin("Surface-Duo Headset Jack", 0, 0));
         assert!(!is_builtin("Logitech MX Master 3", 0x046d, 0xb023));
     }
 }
