@@ -65,7 +65,17 @@ Development state: `0.1.0-dev`. The first public release will be 0.1.0.
   keyboard's consumer-control collection does not turn into a phantom
   pointer. An unreadable key set is *unknown* (the layout rule fails open
   to the deck) rather than absent; the phone's volume/power keys and a
-  headset's buttons are keyboards that cannot type and never count.
+  headset's buttons are keyboards that cannot type and never count. A
+  pointer product's sideband keyboards — a gaming mouse reports real
+  keyboard collections for its macro keys (Razer DeathAdder Essential:
+  three nodes, one group and vid:pid, the mouse's interface 0 followed by
+  two Generic-Desktop-Keyboard interfaces) — no longer count as an
+  attached keyboard, so a mouse alone no longer resolves dual display and
+  suspends the deck. The tell is the group: a pure-pointer sibling of the
+  same vid:pid on a lower USB interface index whose name the keyboard
+  node carries verbatim or with a collection suffix. A keyboard on a
+  shared receiver keeps its own product name and still counts; a combo
+  whose typing node is the product's first interface is unaffected.
 - The registry and the built-in-digitizer list know the Duo 1's own
   devices: bustype 0 (platform drivers that never filled a bus in, like
   `pm8941_pwrkey`/`pm8941_resin` and the headset jack) now classifies

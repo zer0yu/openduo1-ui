@@ -307,6 +307,9 @@ pub fn handle(state: &mut DuoWc, event: InputEvent<LibinputInputBackend>) {
                     class == crate::devicereg::Class::Keyboard,
                 );
             }
+            for (sysname, class) in &changed.reclassified {
+                state.device_state.device_changed(sysname, *class == crate::devicereg::Class::Keyboard);
+            }
             for (sysname, name) in &changed.pointer_added {
                 state.pointer_device_added(sysname, name);
             }
@@ -320,6 +323,9 @@ pub fn handle(state: &mut DuoWc, event: InputEvent<LibinputInputBackend>) {
             crate::penbutton::device_removed(&device);
             let changed = state.devices.remove(device.sysname());
             state.device_state.device_removed(device.sysname());
+            for (sysname, class) in &changed.reclassified {
+                state.device_state.device_changed(sysname, *class == crate::devicereg::Class::Keyboard);
+            }
             for (sysname, name) in &changed.pointer_removed {
                 state.pointer_device_removed(sysname, name);
             }

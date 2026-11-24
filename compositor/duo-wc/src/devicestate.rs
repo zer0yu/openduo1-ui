@@ -132,6 +132,23 @@ impl DeviceState {
         }
     }
 
+    /// A filed node's keyboard standing changed (its device group re-
+    /// evaluated it: a pointer product's sideband keyboard stopped
+    /// counting, or one of those started again). `typing` is whether it
+    /// now counts as a hardware keyboard.
+    pub fn device_changed(&mut self, sysname: &str, typing: bool) {
+        let before = self.hw_keyboard();
+        if typing {
+            self.keyboards.insert(sysname.to_owned());
+        } else {
+            self.keyboards.remove(sysname);
+        }
+        if before != self.hw_keyboard() {
+            info!(sysname, typing, "hardware keyboard standing changed");
+            self.announce();
+        }
+    }
+
     /// Tell every listener the capabilities again.
     fn announce(&mut self) {
         let hw = self.hw_keyboard();

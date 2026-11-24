@@ -153,6 +153,13 @@ pub struct Facts {
     pub group: usize,
     /// Its bus.
     pub source: Source,
+    /// Its vendor id.
+    pub vendor: u32,
+    /// Its product id.
+    pub product: u32,
+    /// Its USB interface index (`…/N-N.N:1.3/…` → 3), if the sysfs
+    /// devpath shows one.
+    pub iface: Option<u32>,
     /// libinput's keyboard capability.
     pub keyboard: bool,
     /// libinput's pointer capability.
@@ -189,6 +196,10 @@ pub struct Changed {
     pub pointer_added: Vec<(String, String)>,
     /// Nodes no longer counted (the seat drops them): sysname and name.
     pub pointer_removed: Vec<(String, String)>,
+    /// Sibling nodes whose class a device-group re-eval moved
+    /// (`regroup`): sysname and the new class — a typing node demoted
+    /// to a pointer product's sideband stops being a hardware keyboard.
+    pub reclassified: Vec<(String, Class)>,
     /// The keyboard availability moved (re-resolve, announce).
     pub keyboard_changed: bool,
     /// The pointer availability moved.
@@ -250,9 +261,51 @@ impl DeviceRegistry {
             && !(aux_name(&f.name) && self.group_has_keyboard(f.group, &f.sysname))
     }
 
-    /// Whether a node counts toward the keyboard availability.
-    fn keyboard_member(f: &Facts) -> bool {
-        f.typing == Some(true) && !f.builtin && f.source != Source::Internal && f.source != Source::Virtual
+    /// Whether a keyboard node is a pointer product's sideband: a
+    /// pointer-primary device (a gaming mouse's macro keys) reports
+    /// real keyboard collections, indistinguishable at the HID level —
+    /// but the device group shows it: a pure-pointer node of the same
+    /// vendor/product on a *lower* interface index, whose name the
+    /// keyboard node carries verbatim ("Razer DeathAdder Essential") or
+    /// with a collection suffix the kernel appended ("… Essential
+    /// Keyboard"). The interface order is the tell: a real keyboard's
+    /// typing collection sits on interface 0 (HID boot protocol), a
+    /// mouse's sideband on a later one. A keyboard on a shared receiver
+    /// (a Unifying dongle's "K270" beside its "M185") has its own
+    /// product name and ids — and nodes without an interface index (a
+    /// receiver's, a Bluetooth one's) can never demote.
+    fn sideband_keyboard(&self, f: &Facts) -> bool {
+        if f.group == 0 {
+            return false;
+        }
+        self.groups.get(&f.group).into_iter().flatten().any(|sysname| {
+            sysname != &f.sysname
+                && self
+                    .records
+                    .get(&sysname.clone())
+                    .map(|p| {
+                        p.f.pointer
+                            && !p.f.keyboard
+                            && p.f.vendor == f.vendor
+                            && p.f.product == f.product
+                            && p.f.iface.is_some()
+                            && f.iface.is_some()
+                            && p.f.iface < f.iface
+                            && (f.name == p.f.name || f.name.starts_with(format!("{} ", p.f.name).as_str()))
+                    })
+                    .unwrap_or(false)
+        })
+    }
+
+    /// Whether a node counts toward the keyboard availability: it can
+    /// type, is not the phone's own, is not a software device and is
+    /// not a pointer product's sideband.
+    fn keyboard_member(&self, f: &Facts) -> bool {
+        f.typing == Some(true)
+            && !f.builtin
+            && f.source != Source::Internal
+            && f.source != Source::Virtual
+            && !self.sideband_keyboard(f)
     }
 
     /// What a node's facts count as (for the record and the stream).
@@ -261,8 +314,13 @@ impl DeviceRegistry {
             Class::Internal
         } else if f.source == Source::Virtual {
             Class::Virtual
-        } else if Self::keyboard_member(f) {
+        } else if self.keyboard_member(f) {
             Class::Keyboard
+        } else if f.keyboard && self.sideband_keyboard(f) {
+            // A pointer product's keyboard collections (its macro
+            // keys): it registers, it never counts — neither toward
+            // the availability nor as an `Unknown`.
+            Class::KeyboardAux
         } else if f.keyboard {
             Class::Unknown
         } else if self.pointer_member(f) {
@@ -274,31 +332,42 @@ impl DeviceRegistry {
         }
     }
 
-    /// Re-file every node of `group` whose pointer membership the new
-    /// typing set would change (`changed`'s lists for the seat). Group 0
-    /// is "no group": no siblings exist.
+    /// Re-file every node of `group` whose memberships or class the new
+    /// facts would change (`changed`'s lists for the seat, its
+    /// `reclassified` for a demoted or re-counted keyboard). Group 0 is
+    /// "no group": no siblings exist.
     fn regroup(&mut self, group: usize, changed: &mut Changed) {
         let Some(sysnames) = self.groups.get(&group).cloned() else {
             return;
         };
         for sysname in sysnames {
-            let Some((member, class)) = self
+            let Some((pointer, keyboard, class)) = self
                 .records
                 .get(&sysname)
-                .filter(|r| self.pointer_member(&r.f) != r.pointer_member)
-                .map(|r| (self.pointer_member(&r.f), self.class(&r.f)))
+                .filter(|r| {
+                    self.pointer_member(&r.f) != r.pointer_member
+                        || self.keyboard_member(&r.f) != r.keyboard_member
+                        || self.class(&r.f) != r.class
+                })
+                .map(|r| (self.pointer_member(&r.f), self.keyboard_member(&r.f), self.class(&r.f)))
             else {
                 continue;
             };
             let record = self.records.get_mut(&sysname).expect("checked above");
-            record.pointer_member = member;
-            record.class = class;
-            let name = record.f.name.clone();
-            if member {
-                changed.pointer_added.push((sysname.clone(), name));
-            } else {
-                changed.pointer_removed.push((sysname.clone(), name));
+            if pointer != record.pointer_member {
+                let name = record.f.name.clone();
+                if pointer {
+                    changed.pointer_added.push((sysname.clone(), name));
+                } else {
+                    changed.pointer_removed.push((sysname.clone(), name));
+                }
             }
+            if class != record.class {
+                changed.reclassified.push((sysname.clone(), class));
+            }
+            record.pointer_member = pointer;
+            record.keyboard_member = keyboard;
+            record.class = class;
         }
     }
 
@@ -325,7 +394,7 @@ impl DeviceRegistry {
             self.groups.entry(f.group).or_default().insert(f.sysname.clone());
         }
         let record = Record {
-            keyboard_member: Self::keyboard_member(&f),
+            keyboard_member: self.keyboard_member(&f),
             pointer_member: self.pointer_member(&f),
             class: self.class(&f),
             f,
@@ -408,6 +477,7 @@ impl DeviceRegistry {
                     "name": r.f.name,
                     "source": r.f.source,
                     "class": r.class,
+                    "ids": format!("{:04x}:{:04x}", r.f.vendor, r.f.product),
                     "keyboard": r.f.keyboard,
                     "pointer": r.f.pointer,
                 })
@@ -421,6 +491,26 @@ impl DeviceRegistry {
     }
 }
 
+/// The USB interface index the node hangs on, read off its sysfs
+/// devpath (`…/usbN/N-N.N:1.3/0003:…/input/inputNN` → 3): the first
+/// path component in `port:config.iface` shape. Anything else (uinput's
+/// virtual path, a Bluetooth or SPI one, an unreadable link) is `None`.
+fn usb_iface(sysname: &str) -> Option<u32> {
+    let path = std::fs::canonicalize(format!("/sys/class/input/{sysname}/device")).ok()?;
+    for comp in path.components() {
+        let std::path::Component::Normal(s) = comp else { continue };
+        let Some(s) = s.to_str() else { continue };
+        let Some((port, config_iface)) = s.split_once(':') else { continue };
+        // The port side is `N-N.N…`, the other `config.iface` — not a
+        // HID device's `0003:vid:pid.xxxx`, which has no dash.
+        if !port.contains('-') {
+            continue;
+        }
+        return config_iface.rsplit('.').next()?.parse().ok();
+    }
+    None
+}
+
 /// A libinput device's [`Facts`].
 pub fn facts(device: &libinput::Device) -> Facts {
     let keyboard = device.has_capability(DeviceCapability::Keyboard);
@@ -429,6 +519,9 @@ pub fn facts(device: &libinput::Device) -> Facts {
         name: device.name().into_owned(),
         group: device.device_group().as_raw() as usize,
         source: Source::of(device.id_bustype()),
+        vendor: device.id_vendor(),
+        product: device.id_product(),
+        iface: usb_iface(device.sysname()),
         keyboard,
         pointer: device.has_capability(DeviceCapability::Pointer),
         typing: typing_state(keyboard, |key| device.keyboard_has_key(key).ok()),
@@ -457,6 +550,9 @@ mod tests {
             name: name.into(),
             group,
             source,
+            vendor: 0,
+            product: 0,
+            iface: None,
             keyboard,
             pointer,
             typing,
@@ -554,9 +650,11 @@ mod tests {
     fn a_composites_real_trackpad_is_a_pointer() {
         let mut reg = DeviceRegistry::default();
         // The touchpad node of a keyboard combo keeps the device's name
-        // (no "Consumer Control"): it is a real pointer.
-        reg.add_facts(keyboard("event20", "Combo Keyboard", 7, Source::Usb));
-        let changed = reg.add_facts(pointer("event21", "Combo Keyboard", 7, Source::Usb));
+        // (no "Consumer Control"): it is a real pointer — and the
+        // keyboard, the product's first interface, is no mouse sideband.
+        reg.add_facts(Facts { iface: Some(0), ..keyboard("event20", "Combo Keyboard", 7, Source::Usb) });
+        let changed =
+            reg.add_facts(Facts { iface: Some(1), ..pointer("event21", "Combo Keyboard", 7, Source::Usb) });
         assert_eq!(changed.class, Some(Class::Pointer));
         assert_eq!(reg.pointer_availability(), Availability::Present);
         assert_eq!(reg.keyboard_availability(), Availability::Present);
@@ -580,6 +678,151 @@ mod tests {
         assert_eq!(changed.pointer_added.len(), 1);
         assert_eq!(reg.keyboard_availability(), Availability::Present);
         assert_eq!(reg.pointer_availability(), Availability::Present);
+    }
+
+    /// The Razer DeathAdder Essential's nodes as the phone files them
+    /// (2026-11-24): one device group, one vid:pid — the mouse's own
+    /// pure-pointer node on interface 0 plus two keyboard collections
+    /// on later interfaces (a "… Keyboard" macro one and a bare-named
+    /// one), all typing-capable.
+    fn razer(sysname: &str, name: &str, iface: u32, keyboard: bool, pointer: bool, typing: bool) -> Facts {
+        Facts {
+            vendor: 0x1532,
+            product: 0x0098,
+            iface: Some(iface),
+            ..facts(sysname, name, 3, Source::Usb, keyboard, pointer, Some(typing), false)
+        }
+    }
+
+    #[test]
+    fn a_pointer_products_keyboard_sideband_does_not_count() {
+        let mut reg = DeviceRegistry::default();
+        reg.add_facts(razer("event5", "Razer Razer DeathAdder Essential", 0, false, true, false));
+        let changed =
+            reg.add_facts(razer("event6", "Razer Razer DeathAdder Essential Keyboard", 1, true, true, true));
+        assert_eq!(changed.class, Some(Class::KeyboardAux));
+        let changed =
+            reg.add_facts(razer("event8", "Razer Razer DeathAdder Essential", 2, true, false, true));
+        assert_eq!(changed.class, Some(Class::KeyboardAux));
+        // Only the mouse plugged: no keyboard, the pointer counts.
+        assert_eq!(reg.keyboard_availability(), Availability::Absent);
+        assert_eq!(reg.pointer_availability(), Availability::Present);
+    }
+
+    #[test]
+    fn a_keyboard_demotes_when_its_products_pointer_arrives() {
+        let mut reg = DeviceRegistry::default();
+        // Enumeration reversed: the keyboard collections file first and
+        // count, until the product's pure-pointer node shows them for
+        // its sideband.
+        reg.add_facts(razer("event6", "Razer Razer DeathAdder Essential Keyboard", 1, true, true, true));
+        reg.add_facts(razer("event8", "Razer Razer DeathAdder Essential", 2, true, false, true));
+        assert_eq!(reg.keyboard_availability(), Availability::Present);
+        let changed =
+            reg.add_facts(razer("event5", "Razer Razer DeathAdder Essential", 0, false, true, false));
+        assert!(changed.keyboard_changed);
+        assert_eq!(reg.keyboard_availability(), Availability::Absent);
+        assert_eq!(
+            changed.reclassified,
+            vec![("event6".to_string(), Class::KeyboardAux), ("event8".to_string(), Class::KeyboardAux)]
+        );
+    }
+
+    #[test]
+    fn a_sideband_counts_again_while_its_pointer_is_gone() {
+        let mut reg = DeviceRegistry::default();
+        reg.add_facts(razer("event5", "Razer Razer DeathAdder Essential", 0, false, true, false));
+        reg.add_facts(razer("event6", "Razer Razer DeathAdder Essential Keyboard", 1, true, true, true));
+        reg.add_facts(razer("event8", "Razer Razer DeathAdder Essential", 2, true, false, true));
+        // The pointer node unregisters first (a partial teardown): the
+        // keyboard nodes stand alone and count again until they go too.
+        let changed = reg.remove("event5");
+        assert_eq!(reg.keyboard_availability(), Availability::Present);
+        assert_eq!(changed.reclassified.len(), 2);
+        reg.remove("event6");
+        reg.remove("event8");
+        assert_eq!(reg.keyboard_availability(), Availability::Absent);
+    }
+
+    #[test]
+    fn a_shared_receivers_own_named_keyboard_counts() {
+        let mut reg = DeviceRegistry::default();
+        // A Unifying receiver's mouse and keyboard share the group but
+        // the keyboard keeps its own product name and ids.
+        reg.add_facts(Facts {
+            vendor: 0x046d,
+            product: 0xc52b,
+            ..pointer("event20", "Logitech M185", 7, Source::Usb)
+        });
+        let changed = reg.add_facts(Facts {
+            vendor: 0x046d,
+            product: 0x4003,
+            ..keyboard("event21", "Logitech K270", 7, Source::Usb)
+        });
+        assert_eq!(changed.class, Some(Class::Keyboard));
+        assert_eq!(reg.keyboard_availability(), Availability::Present);
+    }
+
+    #[test]
+    fn a_same_named_keyboard_of_another_product_counts() {
+        let mut reg = DeviceRegistry::default();
+        // The name and the interface order matched, the vendor/product
+        // did not: not a sideband.
+        reg.add_facts(Facts {
+            vendor: 1,
+            product: 1,
+            iface: Some(0),
+            ..pointer("event20", "Acme Mouse", 7, Source::Usb)
+        });
+        let changed = reg.add_facts(Facts {
+            vendor: 2,
+            product: 2,
+            iface: Some(1),
+            ..keyboard("event21", "Acme Mouse", 7, Source::Usb)
+        });
+        assert_eq!(changed.class, Some(Class::Keyboard));
+    }
+
+    #[test]
+    fn a_name_prefix_without_the_space_is_no_sideband() {
+        let mut reg = DeviceRegistry::default();
+        // "Acme M185" starts with "Acme M18" but is its own product
+        // name — only a verbatim name or a word boundary demotes.
+        reg.add_facts(Facts {
+            vendor: 1,
+            product: 1,
+            iface: Some(0),
+            ..pointer("event20", "Acme M18", 7, Source::Usb)
+        });
+        let changed = reg.add_facts(Facts {
+            vendor: 1,
+            product: 1,
+            iface: Some(1),
+            ..keyboard("event21", "Acme M185", 7, Source::Usb)
+        });
+        assert_eq!(changed.class, Some(Class::Keyboard));
+    }
+
+    #[test]
+    fn a_keyboard_on_an_earlier_interface_than_the_pointer_counts() {
+        let mut reg = DeviceRegistry::default();
+        // Same product, same name — but the keyboard is the product's
+        // first interface (HID boot order): a real combo, not a
+        // pointer product's sideband.
+        reg.add_facts(Facts {
+            vendor: 1,
+            product: 1,
+            iface: Some(1),
+            ..pointer("event20", "Combo", 7, Source::Usb)
+        });
+        let changed = reg.add_facts(Facts {
+            vendor: 1,
+            product: 1,
+            iface: Some(0),
+            ..keyboard("event21", "Combo", 7, Source::Usb)
+        });
+        assert_eq!(changed.class, Some(Class::Keyboard));
+        assert_eq!(reg.keyboard_availability(), Availability::Present);
     }
 
     #[test]
