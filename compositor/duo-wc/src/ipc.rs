@@ -1666,6 +1666,7 @@ fn dispatch(state: &mut DuoWc, request: Request) -> Result<serde_json::Value> {
         Request::SetBackSwipe { back_swipe } => {
             state.back_swipe = crate::config::BackSwipe::parse(&back_swipe)
                 .ok_or_else(|| anyhow::anyhow!("back_swipe is both, outer or off"))?;
+            state.back_swipe_set = true;
             Ok(serde_json::json!({ "back_swipe": state.back_swipe.name() }))
         }
         Request::SetStitch { edge, ms, offset } => {

@@ -704,7 +704,8 @@ pub(crate) fn touch_motion(state: &mut DuoWc, slot_id: u32, time: u32, fx: f64, 
 pub(crate) fn touch_up(state: &mut DuoWc, slot_id: u32, time: u32) {
     if let Some(slot) = state.touch_slots.get(&slot_id) {
         let out = slot.output.clone();
-        state.touch_trace.touch(crate::touchtrace::Ev::Up { out, slot: slot_id, libinput_ms: time });
+        let (x, y) = ((slot.location.x * 10.0).round() / 10.0, (slot.location.y * 10.0).round() / 10.0);
+        state.touch_trace.touch(crate::touchtrace::Ev::Up { out, slot: slot_id, libinput_ms: time, x, y });
     }
     state.osk_keys.remove(&slot_id);
     if state.trackpad_up(slot_id, time) || state.laptop_touch_up(slot_id, time) {
@@ -862,9 +863,11 @@ fn swipe_finished(state: &mut DuoWc, touch: &SwipeTouch, kind: SwipeKind) {
     let mut to = None;
     let shade = state.layer_shown(&touch.output, SHADE_NAMESPACES);
     match kind {
-        SwipeKind::Long if !shade => {
-            // Home, or on a panel that shows home already, the app grid
-            // (which takes the keyboard there).
+        SwipeKind::Short | SwipeKind::Long if !shade => {
+            // Any lift after the crossing, short or long: home, or on a panel
+            // that shows home already, the app grid (which takes the keyboard
+            // there). The dock is not a navigation answer (the touch-ux
+            // contract: a short swipe is home, not a dock peek).
             state.overview_close("home");
             let gone_home = state.output_by_name(&touch.output).map(|o| state.go_home(&o)).unwrap_or(false);
             if gone_home {
@@ -955,6 +958,10 @@ fn go_back(state: &mut DuoWc, output: &str) -> &'static str {
 fn edge_arms(state: &DuoWc, output: &str) -> crate::gesture::Arms {
     use crate::config::BackSwipe;
     let mut arms = crate::gesture::Arms { bottom: true, top: true, left: false, right: false };
+    // Laptop mode: the side edges belong to the desktop apps' own gestures,
+    // so edge back is off - unless the user chose a back_swipe themselves
+    // (the contract's "disabled by default", work-packages/ui/touch-ux-performance).
+    let user_chose = state.back_swipe_set;
     match state.back_swipe {
         BackSwipe::Off => {}
         BackSwipe::Both => {
@@ -977,6 +984,10 @@ fn edge_arms(state: &DuoWc, output: &str) -> crate::gesture::Arms {
                 }
             }
         }
+    }
+    if state.laptop_on() && !user_chose {
+        arms.left = false;
+        arms.right = false;
     }
     arms
 }

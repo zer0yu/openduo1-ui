@@ -574,6 +574,9 @@ pub struct DuoWc {
     pub confirm_serial: u64,
     /// Which side edges swipe back.
     pub back_swipe: crate::config::BackSwipe,
+    /// The user chose `back_swipe` (config or control socket): laptop mode
+    /// keeps it (crate::input::edge_arms).
+    pub back_swipe_set: bool,
     /// How deep the edge strips are (logical px).
     pub edge_zone: f64,
     /// The input-to-visible trace (crate::touchtrace).

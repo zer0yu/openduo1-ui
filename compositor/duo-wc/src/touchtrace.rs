@@ -57,7 +57,9 @@ pub enum Ev {
         /// The event's own timestamp in milliseconds, never mixed with `us`.
         libinput_ms: u32,
     },
-    /// The touch point lifted.
+    /// The touch point lifted. `x`, `y` are the point's last position in
+    /// the global logical space (the compositor's own transform result,
+    /// exactly what hit testing saw), rounded to 0.1 logical px.
     Up {
         /// The panel.
         out: String,
@@ -65,6 +67,10 @@ pub enum Ev {
         slot: u32,
         /// The event's own timestamp in milliseconds.
         libinput_ms: u32,
+        /// Last position, global logical.
+        x: f64,
+        /// Last position, global logical.
+        y: f64,
     },
     /// The touch point was cancelled (a device cancel, or the panel going
     /// dark under the finger).

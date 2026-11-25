@@ -332,6 +332,7 @@ pub fn run(options: cli::Options) -> Result<()> {
         confirm_serial: 0,
         rotation_anim: rotanim::Gfx::new(config.rotate_anim_ms),
         back_swipe: config.back_swipe,
+        back_swipe_set: config.back_swipe_set,
         edge_zone: config.edge_zone,
         touch_trace: Default::default(),
         tent_taps: Default::default(),

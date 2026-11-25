@@ -18,7 +18,7 @@
 //! atomic_wake = off         # on: panels come on in non-blocking commits (off: one modeset each)
 //! atomic_off = on           # on: panels go off together in one non-blocking commit
 //! session_lock = off        # on: lock clients (ext-session-lock-v1) may lock the phone
-//! back_swipe = both         # both | outer | off: which side edges swipe back
+//! back_swipe = outer        # both | outer | off: which side edges swipe back
 //! edge_zone = 20            # how deep the edge strips are (logical px, 8 to 60)
 //! animations = on           # off: windows appear and move without springs
 //! rotate_anim_ms = 320       # a turn takes this long, eased in and out (0 = it jumps)
@@ -152,6 +152,10 @@ pub struct Config {
     pub session_lock: bool,
     /// Which side edges swipe back.
     pub back_swipe: BackSwipe,
+    /// `back_swipe` appeared in the config file (or is set at runtime): the
+    /// user's own choice, kept in laptop mode too (laptop mode only disarms
+    /// the default, crate::input::edge_arms).
+    pub back_swipe_set: bool,
     /// How deep the edge strips are (logical px).
     pub edge_zone: f64,
     /// Windows move on springs (open, drop, home).
@@ -239,7 +243,8 @@ impl Default for Config {
             atomic_wake: false,
             atomic_off: true,
             session_lock: false,
-            back_swipe: BackSwipe::Both,
+            back_swipe: BackSwipe::Outer,
+            back_swipe_set: false,
             edge_zone: crate::gesture::EDGE_ZONE,
             animations: true,
             rotate_anim_ms: 320,
@@ -353,6 +358,7 @@ impl Config {
                     config.back_swipe = BackSwipe::parse(value).ok_or_else(|| {
                         format!("line {}: back_swipe is both, outer or off, not {value}", number + 1)
                     })?;
+                    config.back_swipe_set = true;
                 }
                 "animations" => {
                     config.animations = parse_switch(value).ok_or_else(|| {
@@ -591,7 +597,8 @@ mod tests {
     #[test]
     fn gestures_snapping_and_stitching() {
         let c = Config::parse("").unwrap();
-        assert_eq!(c.back_swipe, BackSwipe::Both);
+        assert_eq!(c.back_swipe, BackSwipe::Outer);
+        assert!(!c.back_swipe_set);
         assert!(c.animations);
         assert_eq!(c.stitch.window_ms, 350);
         assert_eq!((c.snap.pad_from, c.snap.pad_to), (0.58, 0.80));
@@ -603,6 +610,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(c.back_swipe, BackSwipe::Outer);
+        assert!(c.back_swipe_set);
         assert!(!c.animations);
         assert_eq!(Config::parse("").unwrap().rotate_anim_ms, 320);
         assert_eq!(Config::parse("rotate_anim_ms = 0").unwrap().rotate_anim_ms, 0);

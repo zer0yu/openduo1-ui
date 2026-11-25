@@ -365,8 +365,7 @@ notifications, dock, lock screen client, the overview's card labels) is
 
   | edge | gesture | what happens |
   | --- | --- | --- |
-  | bottom | short swipe up (under 22 % of the panel) | the shell's dock peeks (`short`) |
-  | bottom | long swipe up | **home**: the panel's windows are set aside (`home`); on a panel that shows home already: the app grid (`long`) |
+  | bottom | swipe up and let go (short or long) | **home**: the panel's windows are set aside (`home`); on a panel that shows home already: the app grid (`short`/`long`) |
   | bottom | swipe up and hold (300 ms) | the task overview (`hold`) |
   | bottom | any swipe up while the quick menu is down on that panel | the quick menu closes (no dock, no home, no overview) |
   | top | swipe down (decided at 48 px, the menu comes at once) | the quick menu (`down`), also over a fullscreen app |

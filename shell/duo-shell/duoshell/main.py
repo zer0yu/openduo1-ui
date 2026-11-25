@@ -1348,15 +1348,9 @@ class Shell:
                 grid.close_grid()
             log("swipe up (long) on %s: home" % output)
             return
-        if kind == "short":
-            if not dockmodel.may_peek(self.wc_state, output):
-                log("swipe up (short) on %s: no dock over a fullscreen window" % output)
-                return
-            dock = self.dock_for(output)
-            if dock is not None and dock.mode is None:
-                log("swipe up (short) on %s: dock" % output)
-                dock.show_dock("peek")
-            return
+        # "short" is not a dock peek: the touch-ux contract's bottom swipe is
+        # home (duo-wc sent the windows aside, kind "home" above) or, on the
+        # home screen already, the app grid - the same as "long" below.
         if deskmodel.is_desk(self.wc_state, output):
             # A desk has the app menu, not the phone's app grid.
             log("swipe up (%s) on %s: the desk's app menu" % (kind, output))
