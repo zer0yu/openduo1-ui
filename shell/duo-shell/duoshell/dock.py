@@ -37,6 +37,7 @@ from gi.repository import Gtk4LayerShell as LayerShell
 
 from . import apps, dockmodel, wc
 from .i18n import _
+from .widgets import icon_button
 
 DOCK_HEIGHT = 64
 LONG_PRESS_S = 0.6
@@ -115,9 +116,16 @@ class Dock(Gtk.Window):
             nxt = child.get_next_sibling()
             self.row.remove(child)
             child = nxt
-        # No Windows/Apps tool buttons: the dock is pinned and running apps
-        # only. Running/Overview is the navigation handle's tap (or the
-        # swipe up and hold), All Apps the swipe up on the home screen.
+        # The owner's launcher entries, 2026-11-25: a start-menu button and a
+        # task-view button at the dock's left edge, the Windows layout. These
+        # ARE the App Hub's two entries - All Apps and Running - not copies
+        # of another control (the navigation pill is gone; the gestures stay
+        # as the second, touch-first way in).
+        self.row.append(icon_button("view-app-grid-symbolic", _("All apps"), self.apps, "dock-tool"))
+        self.row.append(icon_button("focus-windows-symbolic", _("Running"), self.overview, "dock-tool"))
+        sep0 = Gtk.Separator(orientation=Gtk.Orientation.VERTICAL)
+        sep0.add_css_class("dock-sep")
+        self.row.append(sep0)
         pinned_done = False
         for item in entries:
             if not item.pinned and not pinned_done:
@@ -206,6 +214,24 @@ class Dock(Gtk.Window):
         pinned = self.shell.toggle_pin(item.desktop_id)
         self.show_toast(_("Pinned") if pinned else _("Unpinned"))
         self.keep()
+
+    def overview(self):
+        try:
+            wc.request("overview", action="toggle")
+        except (OSError, RuntimeError, ValueError) as e:
+            print("duo-shell: overview: %s" % e, flush=True)
+        if self.mode == "peek":
+            self.hide_dock()
+
+    def apps(self):
+        if self.mode == "overview":
+            try:
+                wc.request("overview", action="close")
+            except (OSError, RuntimeError, ValueError):
+                pass
+        self.shell.open_grid_on(self.connector())
+        if self.mode == "peek":
+            self.hide_dock()
 
     def show_toast(self, text):
         self.toast.set_label(text)
