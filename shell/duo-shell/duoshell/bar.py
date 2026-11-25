@@ -122,7 +122,7 @@ class StatusBar(Gtk.Window):
 
         right = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
         right.set_valign(Gtk.Align.CENTER)
-        for widget in (icons, self.mic, self.keyboard):
+        for widget in (icons, self.mic):
             right.append(widget)
         # Corner reachability: the iptsd/digitizer edge is hard to hit with a
         # finger (the contact blob's centre lands inward), so the last button
@@ -150,6 +150,11 @@ class StatusBar(Gtk.Window):
 
         bar = Gtk.CenterBox()
         bar.set_start_widget(left)
+        # The keyboard toggle is the bar's one action button, and it is dead
+        # centre: the owner's call, 2026-11-25 - corner placement was nearly
+        # untappable with a finger (the touch blob's centre lands inward of
+        # the glass edge), the middle of the bar is the easiest target.
+        bar.set_center_widget(self.keyboard)
         bar.set_end_widget(right)
         bar.set_size_request(-1, BAR_HEIGHT)
         self.set_child(bar)
