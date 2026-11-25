@@ -1260,3 +1260,25 @@ window.duo-deskmenu {
 .duo-deskmenu .foot button:hover {
   background-color: @sd_card_raised;
 }
+
+/* The one global navigation handle (navhandle.py): a small pill in a large
+   transparent hit area (the touch-ux contract's 48-56 px target). */
+window.duo-navhandle {
+  background: transparent;
+}
+.navhandle-button {
+  padding: 0;
+  margin: 0;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  min-height: 0;
+}
+.navhandle-pill {
+  border-radius: 99px;
+  background-color: rgba(181, 201, 220, 0.85);
+}
+.navhandle-button:active .navhandle-pill {
+  background-color: rgba(224, 239, 255, 0.95);
+  box-shadow: 0 0 0 7px rgba(120, 183, 238, 0.11);
+}
