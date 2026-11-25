@@ -498,6 +498,8 @@ class Shell:
         if outputs:
             if outputs != self.outputs_geo:
                 self.outputs_geo = outputs
+                if self.wc_state is not None:
+                    self.wc_state["outputs"] = outputs
                 self.sync_desks()
                 self.sync_docks()
         return False
