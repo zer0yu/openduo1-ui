@@ -381,6 +381,11 @@ pub fn handle(state: &mut DuoWc, event: InputEvent<LibinputInputBackend>) {
         InputEvent::TouchUp { event } => touch_up(state, event.seat_slot(), Event::time_msec(&event)),
         InputEvent::TouchFrame { .. } => touch_frame(state),
         InputEvent::TouchCancel { .. } => {
+            let cancelled: Vec<(u32, String)> =
+                state.touch_slots.iter().map(|(slot, ts)| (*slot, ts.output.clone())).collect();
+            for (slot, out) in cancelled {
+                state.touch_trace.touch(crate::touchtrace::Ev::Cancel { out, slot });
+            }
             state.trackpad_cancel();
             state.laptop_touch_cancel();
             if state.desk.drag.as_ref().map(|d| d.touch.is_some()) == Some(true) {
@@ -432,6 +437,11 @@ pub(crate) fn touch_down(
     let Some(output) = output else {
         return;
     };
+    state.touch_trace.touch(crate::touchtrace::Ev::Down {
+        out: output.clone(),
+        slot: slot_id,
+        libinput_ms: time,
+    });
     // A finger on a panel: the mouse cursor goes away until the mouse moves
     // (not on the panel that is the display's touchpad, crate::trackpad).
     if !state.trackpad_takes(&output) && !state.laptop_takes(&output) {
@@ -692,6 +702,10 @@ pub(crate) fn touch_motion(state: &mut DuoWc, slot_id: u32, time: u32, fx: f64, 
 
 /// A touch point lifts.
 pub(crate) fn touch_up(state: &mut DuoWc, slot_id: u32, time: u32) {
+    if let Some(slot) = state.touch_slots.get(&slot_id) {
+        let out = slot.output.clone();
+        state.touch_trace.touch(crate::touchtrace::Ev::Up { out, slot: slot_id, libinput_ms: time });
+    }
     state.osk_keys.remove(&slot_id);
     if state.trackpad_up(slot_id, time) || state.laptop_touch_up(slot_id, time) {
         return;
@@ -870,6 +884,10 @@ fn swipe_finished(state: &mut DuoWc, touch: &SwipeTouch, kind: SwipeKind) {
         shade,
         "edge swipe"
     );
+    state.touch_trace.touch(crate::touchtrace::Ev::Decide {
+        out: touch.output.clone(),
+        what: format!("{}:{}", touch.swipe.edge.name(), kind.name()),
+    });
     crate::ipc::broadcast(
         state,
         &serde_json::json!({
@@ -1051,7 +1069,13 @@ fn begin_touch(
             return true;
         }
     }
+    let started = Instant::now();
     deliver_down(state, slot_id, output, location, time);
+    state.touch_trace.touch(crate::touchtrace::Ev::Deliver {
+        out: output.to_owned(),
+        slot: slot_id,
+        dur_us: started.elapsed().as_micros() as u64,
+    });
     false
 }
 

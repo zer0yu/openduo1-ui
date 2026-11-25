@@ -576,6 +576,8 @@ pub struct DuoWc {
     pub back_swipe: crate::config::BackSwipe,
     /// How deep the edge strips are (logical px).
     pub edge_zone: f64,
+    /// The input-to-visible trace (crate::touchtrace).
+    pub touch_trace: crate::touchtrace::TouchTrace,
     /// Touches on the dark panel of a tent or a brochure, by slot: (panel, down time).
     pub tent_taps: HashMap<u32, (String, u32, (f64, f64))>,
     /// The tent's double tap on its dark panel (pose::DoubleTap).

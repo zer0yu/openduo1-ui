@@ -981,6 +981,13 @@ pub fn render(state: &mut DuoWc, crtc: crtc::Handle) {
         let name = output.name();
         let running = state.rotation_anim.anims.contains_key(&name);
         let ms = render_started.elapsed().as_secs_f64() * 1000.0;
+        state.touch_trace.frame(crate::touchtrace::Ev::Render {
+            out: name.clone(),
+            total_us: (ms * 1000.0) as u64,
+            build_us: (build_ms * 1000.0) as u64,
+            draw_us: (draw_ms * 1000.0) as u64,
+            busy,
+        });
         let lag_ms = state
             .rotation_anim
             .last_flip
@@ -1100,10 +1107,20 @@ pub fn on_drm_event(
             // The first picture since the panel came on is on screen: it is
             // committed again, twice (power::REPEAT_SOON, REPEAT_LATER).
             let mut repeat = false;
+            let flip_at = match metadata.as_ref() {
+                Some(m) => match m.time {
+                    smithay::backend::drm::DrmEventTime::Monotonic(tp) if !tp.is_zero() => tp,
+                    _ => crate::turnlog::monotonic_now(),
+                },
+                None => crate::turnlog::monotonic_now(),
+            };
+            let flip_seq = metadata.as_ref().map(|m| m.sequence).unwrap_or(0);
             if let Some(surface) = state.tty.surface_mut(crtc) {
                 surface.frame_pending = false;
                 surface.frames_presented += 1;
                 presented = Some(surface.name.clone());
+                let (fname, fseq) = (surface.name.clone(), flip_seq);
+                state.touch_trace.flip(&fname, fseq, flip_at);
                 if surface.content_queued {
                     surface.content_queued = false;
                     if let Some(at) = surface.wake_at.take() {

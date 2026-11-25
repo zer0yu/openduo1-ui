@@ -92,6 +92,11 @@ pub enum Request {
     GetOutputs,
     /// The windows, the hinge gap, the scale and the active output.
     GetState,
+    /// The input-to-visible trace ring (crate::touchtrace): the events
+    /// recorded since the last clear, oldest first.
+    GetTouchTrace,
+    /// Empty the input-to-visible trace ring (before a measurement run).
+    ClearTouchTrace,
     /// Switch the hinge gap live: `"on"` or `"off"`.
     SetHingeGap {
         /// The new mode.
@@ -555,7 +560,7 @@ pub enum Request {
 /// here, so a new one cannot slip through unclassified.
 pub fn class(request: &Request) -> Class {
     match request {
-        Request::GetOutputs | Request::GetState | Request::Subscribe => Class::Read,
+        Request::GetOutputs | Request::GetState | Request::GetTouchTrace | Request::Subscribe => Class::Read,
         Request::ExpectWindow { .. } => Class::Hint,
         Request::Confirm { .. } => Class::Confirm,
         Request::SetPosture { .. }
@@ -564,6 +569,7 @@ pub fn class(request: &Request) -> Class {
         | Request::SetPower { .. } => Class::Sensors,
         Request::SetHingeGap { .. }
         | Request::PlaceWindow { .. }
+        | Request::ClearTouchTrace
         | Request::SetIdleTimeout { .. }
         | Request::SetTouchWake { .. }
         | Request::SetFullRedraw { .. }
@@ -1090,6 +1096,11 @@ fn dispatch(state: &mut DuoWc, request: Request) -> Result<serde_json::Value> {
                 })
                 .collect();
             Ok(serde_json::json!({ "outputs": outputs, "desktop": state.ext_describe() }))
+        }
+        Request::GetTouchTrace => Ok(serde_json::to_value(state.touch_trace.events())?),
+        Request::ClearTouchTrace => {
+            state.touch_trace.clear();
+            Ok(serde_json::json!({ "cleared": true }))
         }
         Request::GetState => {
             let focused = state.seat.get_keyboard().and_then(|keyboard| keyboard.current_focus());

@@ -65,6 +65,7 @@ mod taskview;
 mod teardown;
 mod textspy;
 mod tiling;
+mod touchtrace;
 mod trackpad;
 mod turnlog;
 mod waydroid;
@@ -332,6 +333,7 @@ pub fn run(options: cli::Options) -> Result<()> {
         rotation_anim: rotanim::Gfx::new(config.rotate_anim_ms),
         back_swipe: config.back_swipe,
         edge_zone: config.edge_zone,
+        touch_trace: Default::default(),
         tent_taps: Default::default(),
         tent_double: Default::default(),
         glance_panels: config.glance_panels.clone(),
