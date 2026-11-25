@@ -99,10 +99,9 @@ class StatusBar(Gtk.Window):
         )
         self.mic.add_css_class("mic")
         self.mic.set_visible(False)
-        self.apps = _button(
-            "view-app-grid-symbolic", _("Apps"), lambda: shell.toggle_grid(self.monitor)
-        )
-        self.windows = _button("focus-windows-symbolic", _("Windows"), shell.toggle_overview)
+        # No Apps/Windows buttons here: the touch-ux contract gives each
+        # action one entry - the navigation handle's tap is Running/Overview,
+        # the bottom swipe is Home/All Apps (no duplicates in the bars).
 
         # The status icons: tapping them opens the quick menu.
         icons = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
@@ -123,7 +122,7 @@ class StatusBar(Gtk.Window):
 
         right = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
         right.set_valign(Gtk.Align.CENTER)
-        for widget in (icons, self.mic, self.keyboard, self.windows, self.apps):
+        for widget in (icons, self.mic, self.keyboard):
             right.append(widget)
         right.set_margin_end(2)
 
@@ -283,15 +282,6 @@ class StatusBar(Gtk.Window):
             mic_tip = _("Dictate")
         self.mic.set_tooltip_text(mic_tip)
         self.mic.update_property([Gtk.AccessibleProperty.LABEL], [mic_tip])
-        if st.get("grid_open_on") == self.connector():
-            self.apps.add_css_class("on")
-        else:
-            self.apps.remove_css_class("on")
-        if st.get("overview"):
-            self.windows.add_css_class("on")
-        else:
-            self.windows.remove_css_class("on")
-
         notes = st.get("notifications") or []
         key = tuple((n.id, n.icon()) for n in notes)
         if key != self.notes_key:
