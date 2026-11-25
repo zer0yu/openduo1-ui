@@ -23,6 +23,7 @@ home screen back as it was.
 """
 
 from . import apps as applist
+from . import posematrix
 from . import dockmodel
 
 
@@ -31,7 +32,12 @@ def is_desk(state, output):
 
 
 def shows_bar(state, output):
-    """Whether the phone's status bar stands on an output: not on a desk."""
+    """Whether the phone's status bar stands on an output: not on a desk, and
+    not on the lower panel of a stacked dual-landscape arrangement (spec
+    9.2, P3): the one logical status area is at the arrangement's outer top
+    edge; the lower panel's top edge is the hinge side."""
+    if posematrix.role(state, output) == "lower":
+        return False
     return not is_desk(state, output)
 
 

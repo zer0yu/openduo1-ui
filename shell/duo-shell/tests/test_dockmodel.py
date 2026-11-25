@@ -181,3 +181,32 @@ class DockShowsTest(unittest.TestCase):
         self.assertFalse(dm.may_peek(st, "DSI-2"))
         self.assertFalse(dm.may_peek({"lit": []}, "DSI-1"))
         self.assertFalse(dm.may_peek(None, "DSI-1"))
+
+
+class StackedDockTest(unittest.TestCase):
+    """Spec 9.3 P3: stacked dual landscape - one Dock on the lower panel."""
+
+    def _state(self):
+        return {
+            "lit": ["DSI-1", "DSI-2"],
+            "home": ["DSI-1", "DSI-2"],
+            "outputs": [
+                {"name": "DSI-2", "x": 0, "y": 0, "rotation": "270"},
+                {"name": "DSI-1", "x": 0, "y": 600, "rotation": "270"},
+            ],
+        }
+
+    def test_lower_panel_keeps_the_dock(self):
+        self.assertEqual(dm.wanted(self._state(), "DSI-1"), "home")
+
+    def test_upper_panel_has_no_dock(self):
+        self.assertIsNone(dm.wanted(self._state(), "DSI-2"))
+
+    def test_side_by_side_keeps_both(self):
+        st = self._state()
+        st["outputs"] = [
+            {"name": "DSI-1", "x": 0, "y": 0, "rotation": "0"},
+            {"name": "DSI-2", "x": 600, "y": 0, "rotation": "0"},
+        ]
+        self.assertEqual(dm.wanted(st, "DSI-1"), "home")
+        self.assertEqual(dm.wanted(st, "DSI-2"), "home")

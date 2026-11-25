@@ -10,6 +10,7 @@ shell costs nothing while the phone sleeps. The notification daemon
 """
 
 import os
+import threading
 import sys
 import time
 
@@ -111,6 +112,8 @@ class Shell:
         self.lit = True
         self.timers = []
         self.wc_state = None
+        self.outputs_geo = None
+        self.geometry_fetching = False
         self._app_index = None
         self.state = {
             "battery": (None, None),
@@ -458,6 +461,46 @@ class Shell:
             sheet = ConfirmSheet(self.app, monitor)
             self.confirms[name] = sheet
         return sheet
+
+    def enrich_geometry(self, st, changed=()):
+        """The posture logic (posematrix) needs the outputs' logical geometry,
+        which the streamed state does not carry. Merge the cached copy into
+        the state - never a synchronous IPC here: a blocking round-trip inside
+        the event handler deadlocks against duo-wc's event stream (the frozen
+        desktop of 2026-11-25). The cache is refilled by a worker thread
+        (schedule_geometry) at connect and when the arrangement can change."""
+        if self.outputs_geo:
+            st["outputs"] = self.outputs_geo
+        if not self.outputs_geo or any(
+            c in changed for c in ("pose", "rotation", "displays", "power", "lit")
+        ):
+            self.schedule_geometry()
+
+    def schedule_geometry(self):
+        """Fetch duo-wc's outputs' geometry off the main thread; the result
+        lands in apply_geometry through GLib.idle_add."""
+        if self.geometry_fetching:
+            return
+        self.geometry_fetching = True
+
+        def work():
+            try:
+                geo = wc.request("get_outputs")
+                outputs = (geo or {}).get("outputs") if isinstance(geo, dict) else None
+            except (OSError, RuntimeError, ValueError):
+                outputs = None
+            GLib.idle_add(self.apply_geometry, outputs)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def apply_geometry(self, outputs):
+        self.geometry_fetching = False
+        if outputs:
+            if outputs != self.outputs_geo:
+                self.outputs_geo = outputs
+                self.sync_desks()
+                self.sync_docks()
+        return False
 
     def monitor_named(self, name):
         bar = self.bars.get(name)
@@ -1181,6 +1224,7 @@ class Shell:
     def on_event(self, message):
         if "ok" in message and isinstance(message["ok"], dict) and "state" in message["ok"]:
             st = message["ok"]["state"]
+            self.enrich_geometry(st)
             self.wc_state = st
             # duo-wc came up LOCKED (it was locked when it went down, black
             # until a lock client takes over): that is us, first of all.
@@ -1208,6 +1252,7 @@ class Shell:
         event = message.get("event")
         if event == "state":
             st = message["state"]
+            self.enrich_geometry(st, changed=message.get("changed", []))
             self.wc_state = st
             changed = message.get("changed", [])
             if self.screensaver is not None and ("power" in changed or "locked" in changed):

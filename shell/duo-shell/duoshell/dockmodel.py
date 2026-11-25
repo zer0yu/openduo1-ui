@@ -12,6 +12,8 @@ The pinned list lives in ~/.config/duo-shell/dock.json ({"pinned": [...]}).
 import json
 import os
 
+from . import posematrix
+
 # Pinned when the user has not chosen yet: the first of these that exist.
 DEFAULT_PINNED = [
     "foot.desktop",
@@ -193,6 +195,10 @@ def wanted(state, output):
     mode's keyboard panel has none."""
     state = state or {}
     if output not in (state.get("lit") or []):
+        return None
+    if posematrix.role(state, output) == "upper":
+        # Stacked dual landscape (spec 9.3, P3): one Dock, on the lower
+        # panel's outer bottom edge - never duplicated on both panels.
         return None
     if is_laptop_keys(state, output) or _mirrors(state, output):
         return None  # duo-wc draws its keys there / the phone's panels there
