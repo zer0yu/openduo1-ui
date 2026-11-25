@@ -10,8 +10,8 @@ shell costs nothing while the phone sleeps. The notification daemon
 """
 
 import os
-import threading
 import sys
+import threading
 import time
 
 import gi
@@ -26,6 +26,7 @@ from gi.repository import Gtk4LayerShell as LayerShell  # noqa: E402
 
 from . import (  # noqa: E402
     ambient,
+    apphubmodel,
     apps,
     deskmodel,
     displaymodel,
@@ -59,6 +60,7 @@ from .deskmenu import DeskMenu  # noqa: E402
 from .displayprompt import DisplayPrompt  # noqa: E402
 from .dock import Dock, app_index  # noqa: E402
 from .home import HomeScreen  # noqa: E402
+from .hubtabs import HubTabs  # noqa: E402
 from .i18n import _  # noqa: E402
 from .launcher import AppGrid, watch_apps  # noqa: E402
 from .notifications import NotificationCenter  # noqa: E402
@@ -87,6 +89,8 @@ class Shell:
         # panel the keyboard is on, parked above its measured bounds.
         self.accessories = {}
         self.grids = {}
+        self.hub_view = apphubmodel.CLOSED
+        self.hubtabs = None
         self.quicks = {}
         self.docks = {}
         self.overview_labels = {}
@@ -434,6 +438,7 @@ class Shell:
         self.state["grid_open_on"] = open_on[0] if open_on else None
         self.refresh()
         self.sync_docks()
+        self.sync_hub(self.wc_state)
 
     def apps_changed(self):
         self._app_index = None
@@ -584,6 +589,85 @@ class Shell:
             wc.request("overview", action="toggle")
         except (OSError, RuntimeError, ValueError) as e:
             log("overview: %s" % e)
+
+    # -- the one global App Hub -----------------------------------------------
+
+    def hub_open(self, view, prefer=None):
+        """Open the App Hub in `view` (apphubmodel.RUNNING / ALL_APPS),
+        enforcing the contract: one overlay only - the other view's
+        presentation closes, and no second panel keeps a grid of its own."""
+        st = self.wc_state or {}
+        panel = apphubmodel.hub_panel(st, prefer)
+        if panel is None:
+            return
+        if view == apphubmodel.RUNNING:
+            for grid in self.grids.values():
+                if grid.get_visible():
+                    grid.close_grid()
+            for menu in self.desk_menus.values():
+                if menu.get_visible():
+                    menu.close_menu()
+            if not st.get("overview"):
+                try:
+                    wc.request("overview", action="open")
+                except (OSError, RuntimeError, ValueError) as e:
+                    log("hub: overview open: %s" % e)
+        else:
+            if st.get("overview"):
+                try:
+                    wc.request("overview", action="close")
+                except (OSError, RuntimeError, ValueError) as e:
+                    log("hub: overview close: %s" % e)
+            for name in apphubmodel.other_panels(st, panel):
+                grid = self.grids.get(name)
+                if grid is not None and grid.get_visible():
+                    grid.close_grid()
+            self.open_grid_on(panel)
+        self.hub_view = view
+        self.sync_hubtabs()
+        log("app hub: %s on %s" % (view, panel))
+
+    def hub_close(self):
+        st = self.wc_state or {}
+        if st.get("overview"):
+            try:
+                wc.request("overview", action="close")
+            except (OSError, RuntimeError, ValueError) as e:
+                log("hub: overview close: %s" % e)
+        for grid in self.grids.values():
+            if grid.get_visible():
+                grid.close_grid()
+        self.hub_view = apphubmodel.CLOSED
+        self.sync_hubtabs()
+
+    def sync_hubtabs(self):
+        if self.hub_view == apphubmodel.CLOSED:
+            if self.hubtabs is not None:
+                self.hubtabs.sync(self.monitor_named, None, None)
+            return
+        st = self.wc_state or {}
+        panel = apphubmodel.hub_panel(st)
+        if panel is None:
+            if self.hubtabs is not None:
+                self.hubtabs.sync(self.monitor_named, None, None)
+            return
+        if self.hubtabs is None:
+            self.hubtabs = HubTabs(self.app, lambda v: self.hub_open(v))
+        self.hubtabs.sync(self.monitor_named, panel, self.hub_view)
+
+    def sync_hub(self, st):
+        """Reality check against duo-wc's state: the overview can close on its
+        own (a card tapped), a grid can close on a home swipe or a window
+        opening. The hub's state follows - it never claims a view that is not
+        actually on screen."""
+        view = apphubmodel.follows_overview(self.hub_view, bool((st or {}).get("overview")))
+        grid_open = any(
+            g.get_visible() and not g.has_css_class("closing") for g in self.grids.values()
+        )
+        view = apphubmodel.follows_grid(view, grid_open)
+        if view != self.hub_view:
+            self.hub_view = view
+        self.sync_hubtabs()
 
     # -- dock ------------------------------------------------------------------------
 
@@ -1317,6 +1401,7 @@ class Shell:
                 self.refresh_quicks()
             if any(c in changed for c in ("overview", "windows", "power")):
                 self.sync_overview_labels()
+            self.sync_hub(st)
             if "windows" in changed:
                 self.refresh_docks()
             if any(c in changed for c in ("pose", "hinge_gap", "overview")):
@@ -1391,12 +1476,18 @@ class Shell:
             quick.close_menu()
             return
         if kind == "hold":
-            return  # duo-wc opened its task overview (the docks follow its state)
+            # duo-wc opened its task overview: that IS the hub's Running view.
+            self.hub_view = apphubmodel.RUNNING
+            self.sync_hubtabs()
+            return
         if kind == "home":
-            # duo-wc set the panel's windows aside: the home screen shows.
+            # duo-wc set the panel's windows aside: the home screen shows,
+            # the hub is closed.
             grid = self.grids.get(output)
             if grid is not None:
                 grid.close_grid()
+            self.hub_view = apphubmodel.CLOSED
+            self.sync_hubtabs()
             log("swipe up (long) on %s: home" % output)
             return
         # "short" is not a dock peek: the touch-ux contract's bottom swipe is
@@ -1407,9 +1498,9 @@ class Shell:
             log("swipe up (%s) on %s: the desk's app menu" % (kind, output))
             self.toggle_desk_menu(output)
             return
-        # A long swipe on a panel that shows home already: the app grid.
-        log("swipe up (%s) on %s: app grid" % (kind, output))
-        self.open_grid_on(output)
+        # A swipe on a panel that shows home already: the hub's All Apps.
+        log("swipe up (%s) on %s: app hub, all apps" % (kind, output))
+        self.hub_open(apphubmodel.ALL_APPS, prefer=output)
 
     def window_front(self, message):
         """A window came to the front by itself (a new one, an app's

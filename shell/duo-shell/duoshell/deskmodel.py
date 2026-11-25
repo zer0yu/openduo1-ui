@@ -23,8 +23,7 @@ home screen back as it was.
 """
 
 from . import apps as applist
-from . import posematrix
-from . import dockmodel
+from . import dockmodel, posematrix
 
 
 def is_desk(state, output):

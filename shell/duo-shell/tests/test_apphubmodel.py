@@ -36,3 +36,42 @@ class HubStateMachineTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class HubPanelTest(unittest.TestCase):
+    def _state(self, **kw):
+        st = {
+            "lit": ["DSI-1", "DSI-2"],
+            "active_output": "DSI-2",
+            "laptop": {"roles": {"input_deck": None, "primary": None}},
+        }
+        st.update(kw)
+        return st
+
+    def test_active_panel_is_the_fallback(self):
+        self.assertEqual(m.hub_panel(self._state()), "DSI-2")
+
+    def test_prefer_wins_when_lit(self):
+        self.assertEqual(m.hub_panel(self._state(), prefer="DSI-1"), "DSI-1")
+
+    def test_prefer_ignored_when_dark(self):
+        st = self._state(lit=["DSI-2"])
+        self.assertEqual(m.hub_panel(st, prefer="DSI-1"), "DSI-2")
+
+    def test_never_the_keyboard_deck(self):
+        st = self._state(laptop={"roles": {"input_deck": "DSI-2", "primary": None}})
+        self.assertEqual(m.hub_panel(st), "DSI-1")
+
+    def test_laptop_primary_role_wins(self):
+        st = self._state(laptop={"roles": {"input_deck": None, "primary": "DSI-1"}})
+        self.assertEqual(m.hub_panel(st), "DSI-1")
+
+    def test_blanked_or_locked_hides(self):
+        self.assertIsNone(m.hub_panel(self._state(blanked=True)))
+        self.assertIsNone(m.hub_panel(self._state(locked=True)))
+
+    def test_no_lit_panels(self):
+        self.assertIsNone(m.hub_panel(self._state(lit=[])))
+
+    def test_other_panels(self):
+        self.assertEqual(m.other_panels(self._state(), "DSI-2"), ["DSI-1"])

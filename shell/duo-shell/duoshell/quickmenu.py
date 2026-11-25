@@ -45,6 +45,7 @@ from gi.repository import Gio, GLib, Gtk, Pango
 from gi.repository import Gtk4LayerShell as LayerShell
 
 from . import (
+    apphubmodel,
     displaymodel,
     dndmodel,
     hapticsmodel,
@@ -859,7 +860,7 @@ class QuickMenu(Gtk.Window):
 
     def open_overview(self):
         self.close_menu()
-        self._wc("overview", action="open")
+        self.shell.hub_open(apphubmodel.RUNNING)
 
     def screen_off(self):
         self.close_menu()

@@ -57,3 +57,40 @@ def follows_grid(state, grid_open):
     if state == ALL_APPS and not grid_open:
         return CLOSED
     return state
+
+
+def hub_panel(state, prefer=None):
+    """The panel the one global App Hub renders on (pure).
+
+    The posture's primary interactive panel: never the keyboard deck, never
+    a dark panel. `prefer` wins when it is a valid panel - a gesture on a
+    panel moves the hub there (there is still only ever one). Falls back to
+    the laptop primary role, then the active output, then the first lit
+    panel alphabetically. None when every panel is dark or the lock owns
+    the screens.
+    """
+    if not state or state.get("blanked") or state.get("locked") or state.get("session_lock"):
+        return None
+    lit = list(state.get("lit") or [])
+    if not lit:
+        return None
+    laptop = state.get("laptop") or {}
+    roles = laptop.get("roles") or {}
+    deck = roles.get("input_deck") or state.get("keyboard_output")
+    lit = [name for name in lit if name != deck]
+    if not lit:
+        return None
+    if prefer in lit:
+        return prefer
+    primary = roles.get("primary")
+    if primary in lit:
+        return primary
+    active = state.get("active_output")
+    if active in lit:
+        return active
+    return sorted(lit)[0]
+
+
+def other_panels(state, panel):
+    """Every lit panel that is not the hub's - their grids close."""
+    return [name for name in (state.get("lit") or []) if name != panel]

@@ -35,7 +35,7 @@ rebuilt itself under the finger (both are fixed).
 from gi.repository import Gio, GLib, Gtk
 from gi.repository import Gtk4LayerShell as LayerShell
 
-from . import apps, dockmodel, wc
+from . import apphubmodel, apps, dockmodel, wc
 from .i18n import _
 from .widgets import icon_button
 
@@ -121,8 +121,12 @@ class Dock(Gtk.Window):
         # ARE the App Hub's two entries - All Apps and Running - not copies
         # of another control (the navigation pill is gone; the gestures stay
         # as the second, touch-first way in).
-        self.row.append(icon_button("view-app-grid-symbolic", _("All apps"), self.apps, "dock-tool"))
-        self.row.append(icon_button("focus-windows-symbolic", _("Running"), self.overview, "dock-tool"))
+        self.row.append(
+            icon_button("view-app-grid-symbolic", _("All apps"), self.apps, "dock-tool")
+        )
+        self.row.append(
+            icon_button("focus-windows-symbolic", _("Running"), self.overview, "dock-tool")
+        )
         sep0 = Gtk.Separator(orientation=Gtk.Orientation.VERTICAL)
         sep0.add_css_class("dock-sep")
         self.row.append(sep0)
@@ -216,20 +220,13 @@ class Dock(Gtk.Window):
         self.keep()
 
     def overview(self):
-        try:
-            wc.request("overview", action="toggle")
-        except (OSError, RuntimeError, ValueError) as e:
-            print("duo-shell: overview: %s" % e, flush=True)
+        # The task-view button is the hub's Running entry, not a raw toggle.
+        self.shell.hub_open(apphubmodel.RUNNING, prefer=self.connector())
         if self.mode == "peek":
             self.hide_dock()
 
     def apps(self):
-        if self.mode == "overview":
-            try:
-                wc.request("overview", action="close")
-            except (OSError, RuntimeError, ValueError):
-                pass
-        self.shell.open_grid_on(self.connector())
+        self.shell.hub_open(apphubmodel.ALL_APPS, prefer=self.connector())
         if self.mode == "peek":
             self.hide_dock()
 

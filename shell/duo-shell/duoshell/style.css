@@ -1282,3 +1282,31 @@ window.duo-navhandle {
   background-color: rgba(224, 239, 255, 0.95);
   box-shadow: 0 0 0 7px rgba(120, 183, 238, 0.11);
 }
+
+/* The App Hub's tab strip: one pill, two explicit views. */
+window.duo-hubtabs {
+  background: none;
+}
+
+.hubtabs-box {
+  background: alpha(@sd_bg, 0.92);
+  border-radius: 24px;
+  padding: 4px;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.4);
+}
+
+.hubtabs-box button.hubtab {
+  min-width: 96px;
+  min-height: 40px;
+  border-radius: 20px;
+  border: none;
+  background: none;
+  box-shadow: none;
+  color: @sd_text;
+  font-weight: 500;
+}
+
+.hubtabs-box button.hubtab.on {
+  background: alpha(@sd_accent, 0.35);
+  color: @sd_accent_bright;
+}
