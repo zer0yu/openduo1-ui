@@ -37,7 +37,6 @@ from . import (  # noqa: E402
     lockpad,
     lockstore,
     lockwatch,
-    navhandlemodel,
     notifystore,
     oskpolicy,
     overviewlabels,
@@ -61,7 +60,6 @@ from .dock import Dock, app_index  # noqa: E402
 from .home import HomeScreen  # noqa: E402
 from .i18n import _  # noqa: E402
 from .launcher import AppGrid, watch_apps  # noqa: E402
-from .navhandle import NavHandle  # noqa: E402
 from .notifications import NotificationCenter  # noqa: E402
 from .quickmenu import QuickMenu  # noqa: E402
 from .safetimer import keep_running  # noqa: E402
@@ -104,9 +102,10 @@ class Shell:
         self.display_prompts = {}
         self.volume_osds = {}
         self.ambient_views = {}
-        # The one global navigation handle (navhandle.py): one object, placed
-        # by navhandlemodel on the posture-safe primary panel.
-        self.navhandle = NavHandle(app, self.toggle_overview)
+        # No visual navigation pill: the owner, 2026-11-25, following the
+        # iOS model - the bottom edge IS the handle. The gestures carry the
+        # navigation (up = home/All Apps, up-and-hold = Running); a floating
+        # pill overlapping the dock was visual noise with no added action.
         self.homes = {}
         self.confirms = {}
         self.lit = True
@@ -459,12 +458,6 @@ class Shell:
             sheet = ConfirmSheet(self.app, monitor)
             self.confirms[name] = sheet
         return sheet
-
-    def sync_navhandle(self):
-        try:
-            self.navhandle.place(self.monitor_named, navhandlemodel.pick_output(self.wc_state))
-        except (AttributeError, TypeError) as e:
-            log("navhandle: %s" % e)
 
     def monitor_named(self, name):
         bar = self.bars.get(name)
@@ -1206,7 +1199,6 @@ class Shell:
             self.sync_laptop()
             self.sync_ambient()
             self.sync_keyboard_layouts()
-            self.sync_navhandle()
             self.refresh()
             if self.proximity is not None:
                 self.proximity.wc_changed()
@@ -1276,11 +1268,6 @@ class Shell:
                 self.sync_desks()
                 self.sync_display_prompt()
                 self.refresh_quicks()
-            if any(
-                c in changed
-                for c in ("power", "locked", "laptop", "rotation", "pose", "focus", "active_output")
-            ):
-                self.sync_navhandle()
             if any(c in changed for c in ("overview", "windows", "power")):
                 self.sync_overview_labels()
             if "windows" in changed:

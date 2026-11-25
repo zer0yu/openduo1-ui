@@ -124,7 +124,10 @@ class StatusBar(Gtk.Window):
         right.set_valign(Gtk.Align.CENTER)
         for widget in (icons, self.mic, self.keyboard):
             right.append(widget)
-        right.set_margin_end(2)
+        # Corner reachability: the iptsd/digitizer edge is hard to hit with a
+        # finger (the contact blob's centre lands inward), so the last button
+        # stays a real margin off the bezel, not flush at the glass edge.
+        right.set_margin_end(10)
 
         # The newest notifications' app icons, after the clock.
         self.notes = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
