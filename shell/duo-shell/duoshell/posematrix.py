@@ -44,7 +44,7 @@ def stacked_upper_lower(state):
 
 
 def role(state, output):
-    """"upper" / "lower" in the stacked arrangement, else None."""
+    """ "upper" / "lower" in the stacked arrangement, else None."""
     pair = stacked_upper_lower(state)
     if pair is None:
         return None
