@@ -126,6 +126,12 @@ pub struct Pad {
     /// Drag lock (`touchpad_drag_lock`, off by default): a drag's finger
     /// lifted for less than [`DRAG_LOCK_MS`] does not let the button go.
     pub drag_lock: bool,
+    /// Simple mode (laptop mode's V3.1 pad): one finger moves the pointer
+    /// and a quick one-finger tap clicks once; the dedicated mouse buttons
+    /// stay the primary click and drag controls. There is no tap-and-drag,
+    /// no two-finger click and no long-press click. Two fingers may scroll,
+    /// but are never needed.
+    pub simple: bool,
     /// A finger that came down after a tap, too late for a drag (ms after
     /// the tap, up to twice [`DRAG_MS`]): for the log, taken by the caller.
     pub near_miss: Option<u32>,
@@ -135,6 +141,15 @@ impl Pad {
     /// A finger down at `at` (panel px) at `time` (ms).
     pub fn down(&mut self, slot: u32, at: (f64, f64), time: u32) -> Vec<Out> {
         let mut out = Vec::new();
+        if self.simple {
+            if self.fingers.is_empty() {
+                self.most = 0;
+                self.moved = false;
+            }
+            self.fingers.insert(slot, Finger { down_at: at, at, down_time: time });
+            self.most = self.most.max(self.fingers.len());
+            return out;
+        }
         if self.fingers.is_empty() {
             self.most = 0;
             self.moved = false;
@@ -189,6 +204,13 @@ impl Pad {
             self.moved = true;
         }
         let gain = if self.gain > 0.0 { self.gain } else { GAIN };
+        if self.simple {
+            return match self.fingers.len() {
+                1 => vec![Out::Motion(dx * gain, dy * gain)],
+                2 => vec![Out::Scroll(-dx * SCROLL_GAIN / 2.0, -dy * SCROLL_GAIN / 2.0)],
+                _ => Vec::new(),
+            };
+        }
         match self.held {
             Held::DragOrDouble { slot: s } | Held::Dragging { slot: s } => {
                 if s != slot {
@@ -234,6 +256,16 @@ impl Pad {
         };
         let mut out = Vec::new();
         let quick = time.wrapping_sub(finger.down_time) <= TAP_MS;
+        if self.simple {
+            // A quick, stationary, single-finger tap is a plain click. It
+            // ends in the same event burst, so nothing here can capture the
+            // pointer or interfere with the dedicated left button's drag.
+            if self.fingers.is_empty() && quick && !self.moved && self.most == 1 {
+                out.push(Out::Button(BTN_LEFT, true));
+                out.push(Out::Button(BTN_LEFT, false));
+            }
+            return out;
+        }
         match self.held {
             Held::DragOrDouble { slot: s } if s == slot => {
                 if quick && finger.travel() <= TAP_SLOP {
@@ -338,6 +370,11 @@ impl Pad {
     /// Whether a touch point is one of the touchpad's.
     pub fn owns(&self, slot: u32) -> bool {
         self.fingers.contains_key(&slot)
+    }
+
+    /// Whether the touchpad has live fingers or a button still held by one.
+    pub fn active(&self) -> bool {
+        !self.fingers.is_empty() || self.held != Held::No
     }
 }
 
@@ -466,6 +503,11 @@ impl DuoWc {
     /// Whether a touch going down on `output` is the touchpad's.
     pub fn trackpad_takes(&self, output: &str) -> bool {
         self.trackpad.panel.as_deref() == Some(output) && !self.lock.locked
+    }
+
+    /// Whether the touchpad panel has a live gesture or held button.
+    pub fn trackpad_touching(&self, output: &str) -> bool {
+        self.trackpad_takes(output) && self.trackpad.pad.active()
     }
 
     /// A touch on the touchpad panel (`at`: panel-local logical px).
@@ -805,5 +847,58 @@ mod tests {
         pad.motion(1, (220.0, 300.0));
         assert_eq!(pad.flush(), vec![Out::Button(BTN_LEFT, false)]);
         assert!(pad.flush().is_empty());
+    }
+    #[test]
+    fn simple_mode_moves_and_a_quick_tap_clicks_once() {
+        let mut pad = Pad { simple: true, ..Pad::default() };
+        assert_eq!(pad.down(0, (10.0, 10.0), 100), Vec::<Out>::new());
+        assert_eq!(pad.motion(0, (20.0, 15.0)), vec![Out::Motion(10.0 * GAIN, 5.0 * GAIN)]);
+        assert_eq!(pad.up(0, 100 + TAP_MS + 1), Vec::<Out>::new());
+
+        assert_eq!(pad.down(1, (10.0, 10.0), 1000), Vec::<Out>::new());
+        assert_eq!(pad.up(1, 1100), vec![Out::Button(BTN_LEFT, true), Out::Button(BTN_LEFT, false)]);
+        assert_eq!(pad.timeout(1100 + DRAG_MS), Vec::<Out>::new());
+        assert_eq!(pad.flush(), Vec::<Out>::new());
+        assert_eq!(pad.cancel(), Vec::<Out>::new());
+    }
+
+    #[test]
+    fn simple_mode_click_stays_a_click_after_small_jitter() {
+        let mut pad = Pad { simple: true, ..Pad::default() };
+        pad.down(0, (10.0, 10.0), 0);
+        assert_eq!(pad.motion(0, (13.0, 12.0)), vec![Out::Motion(3.0 * GAIN, 2.0 * GAIN)]);
+        assert_eq!(pad.up(0, 100), vec![Out::Button(BTN_LEFT, true), Out::Button(BTN_LEFT, false)]);
+    }
+
+    #[test]
+    fn simple_mode_rejects_moved_long_and_multi_finger_taps() {
+        let mut pad = Pad { simple: true, ..Pad::default() };
+
+        // Moving past the tap slop is pointer motion, not a click.
+        pad.down(0, (10.0, 10.0), 0);
+        pad.motion(0, (30.0, 10.0));
+        assert_eq!(pad.up(0, 100), Vec::<Out>::new());
+
+        // Held still longer than a tap: no click.
+        pad.down(1, (10.0, 10.0), 1000);
+        assert_eq!(pad.up(1, 1000 + TAP_MS + 1), Vec::<Out>::new());
+
+        // Any second contact in the gesture suppresses the left click.
+        pad.down(2, (10.0, 10.0), 2000);
+        pad.down(3, (60.0, 10.0), 2010);
+        assert_eq!(pad.up(2, 2100), Vec::<Out>::new());
+        assert_eq!(pad.up(3, 2110), Vec::<Out>::new());
+
+        // The next gesture starts clean: a quick single-finger tap clicks.
+        pad.down(4, (10.0, 10.0), 3000);
+        assert_eq!(pad.up(4, 3100), vec![Out::Button(BTN_LEFT, true), Out::Button(BTN_LEFT, false)]);
+    }
+
+    #[test]
+    fn simple_mode_cancel_never_clicks() {
+        let mut pad = Pad { simple: true, ..Pad::default() };
+        pad.down(0, (10.0, 10.0), 0);
+        assert_eq!(pad.cancel(), Vec::<Out>::new());
+        assert!(!pad.owns(0));
     }
 }

@@ -18,20 +18,21 @@ from . import laptopmodel  # noqa: E402
 
 NAMESPACE = "duo-laptop-keys"
 
-# Label colours on the dark caps: the main text near-white, the corner
-# ones dimmed, the strip's controls a light accent blue, the voice key a
-# light green (Apple's dark keyboard keeps labels light on the grey
-# caps); in the list of layouts — a dark panel — the configured ones
-# stay white, the others dimmed.
-MAIN = (0.93, 0.94, 0.96)
-CORNER = (0.60, 0.63, 0.68)
+# V3.1 graphite keycap labels: primary legends near-white, secondary
+# legends muted; the strip's controls use restrained steel blue. The
+# microphone label is white on the coral key.
+MAIN = (0.933, 0.941, 0.957)  # #eef0f4
+CORNER = (0.537, 0.561, 0.612)  # #898f9c
 ACCENT = (0.80, 0.88, 1.0)
 COLOURS = {
     "menu": ACCENT,
     "menu-active": (1.0, 1.0, 1.0),
     "menu-add": CORNER,
-    "voice": (0.55, 0.83, 0.60),
+    "voice": (1.0, 1.0, 1.0),
     "deck": ACCENT,
+    "deck-active": MAIN,
+    "deck-inactive": CORNER,
+    "reset": MAIN,
     "strip-im": MAIN,
     "voice-ready": CORNER,
     "voice-live": (0.98, 0.30, 0.24),
@@ -126,10 +127,20 @@ class LaptopKeys(Gtk.Window):
                     layout = layout_of(label.main, px * room / logical.width)
                     _ink, logical = layout.get_pixel_extents()
                 ctx.set_source_rgb(*COLOURS.get(label.kind, MAIN))
-                ctx.move_to(
-                    label.x + (label.w - logical.width) / 2,
-                    label.y + (label.h - logical.height) / 2,
-                )
+                # V3's macOS-like modifier legends sit at the lower outer
+                # corner; character and centre labels remain centred.
+                left = {"esc", "tab", "capslock", "shift_l"}
+                right = {"delete", "backspace", "enter", "shift_r"}
+                if label.key_id in left and len(label.main) > 1:
+                    tx = label.x + 5
+                    ty = label.y + label.h - logical.height - 3
+                elif label.key_id in right and len(label.main) > 1:
+                    tx = label.x + label.w - logical.width - 5
+                    ty = label.y + label.h - logical.height - 3
+                else:
+                    tx = label.x + (label.w - logical.width) / 2
+                    ty = label.y + (label.h - logical.height) / 2
+                ctx.move_to(tx, ty)
                 PangoCairo.show_layout(ctx, layout)
             if label.corner:
                 layout = layout_of(label.corner, label.h * 0.24, bold=False)

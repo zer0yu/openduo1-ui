@@ -168,9 +168,17 @@ class MicRelease(unittest.TestCase):
         self.assertTrue(mic_releases(False, False, False))
 
     def test_the_input_deck_releases_the_osk_hold(self):
-        # The watcher stays on for the deck's strip, but duo-vk-mic's
-        # hold is the OSK's — the deck dictates through its real Alt_R.
-        self.assertTrue(mic_releases(True, True, False))
+        # The watcher stays on for the deck's strip, but an OSK-owned
+        # duo-vk-mic hold belongs to the typing surface the deck replaced.
+        self.assertTrue(mic_releases(True, True, False, "osk"))
+
+    def test_the_input_deck_keeps_its_own_hold(self):
+        # V3.1's dedicated deck microphone uses the same helper: the gate
+        # must not release it just because the deck is present.
+        self.assertFalse(mic_releases(True, True, False, "deck"))
+
+    def test_hiding_the_deck_releases_its_hold(self):
+        self.assertTrue(mic_releases(True, False, False, "deck"))
 
     def test_the_lock_screen_releases(self):
         self.assertTrue(mic_releases(True, False, True))

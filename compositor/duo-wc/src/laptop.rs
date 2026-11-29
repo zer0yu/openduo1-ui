@@ -57,16 +57,24 @@ pub const LABELS_NAMESPACE: &str = "duo-laptop-keys";
 pub const EXIT_HOLD_MS: u32 = 600;
 
 /// The exit affordance's width on the input deck's toolbar (the strip's
-/// right end).
-pub const EXIT_STRIP_W: f64 = 88.0;
-/// The layout cell's width at the strip's left.
-pub const STRIP_LEFT_W: f64 = 120.0;
-/// The voice indicator's room just left of Exit (a status, not a key).
-pub const VOICE_STRIP_W: f64 = 76.0;
-/// The deck switch's width.
-pub const DECK_STRIP_W: f64 = 96.0;
+/// right end). V3 keeps it as a small close affordance, not a wide button.
+pub const EXIT_STRIP_W: f64 = 34.0;
+/// A profile pill's width.
+pub const PROFILE_STRIP_W: f64 = 74.0;
+/// The reset-modifiers pill's width.
+pub const RESET_STRIP_W: f64 = 90.0;
+/// The keyboard-layout pill's width when several layouts are configured.
+pub const STRIP_LEFT_W: f64 = 54.0;
+/// The WowType language pill's width.
+pub const IME_STRIP_W: f64 = 132.0;
 /// Between the strip's controls.
 pub const STRIP_CONTROL_GAP: f64 = 6.0;
+/// The hardware chin's height in the full keyboard (the V3.1 contract).
+pub const CHIN_H: f64 = 68.0;
+/// The compact deck's left mouse-button flank.
+pub const CLICKS_W: f64 = 64.0;
+/// The compact deck's right microphone flank.
+pub const MIC_W: f64 = 74.0;
 
 /// The keyboard panel's input deck (OpenDuo1's two profiles).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
@@ -99,17 +107,12 @@ impl Deck {
     }
 }
 
-/// The deck the keyboard panel presents: while a hardware pointer (a
-/// mouse, a trackpad) is plugged the virtual touchpad is redundant, so a
-/// `touchpad` preference presents as `full` — the touchpad leaves the
-/// layout, the drawing and the hit-testing and the keys take its room. A
-/// presentation override only: the preference stays, and is what the
-/// state file keeps and the deck switch toggles.
-pub fn effective_deck(pref: Deck, ext_pointer: bool) -> Deck {
-    match pref {
-        Deck::Touchpad if ext_pointer => Deck::Full,
-        deck => deck,
-    }
+/// The deck the keyboard panel presents. A hardware pointer never hides or
+/// reshapes it: the V3.1 contract allows only a physical keyboard to take
+/// the deck away. A mouse may be used alongside the virtual touchpad and
+/// its dedicated buttons; the preference is the presentation.
+pub fn effective_deck(pref: Deck, _ext_pointer: bool) -> Deck {
+    pref
 }
 
 /// Whether a kind of physical device is plugged (keyboards and pointers
@@ -211,8 +214,8 @@ pub fn deck_present(layout: EffectiveLayout) -> bool {
 }
 
 /// Whether the deck's virtual touchpad is on the panel: the input deck
-/// is there, the `touchpad` preference asks for it, and no hardware
-/// pointer makes it redundant (`Unknown` shows it: an input path stays).
+/// is there and the `touchpad` preference asks for it. A hardware pointer
+/// never takes it away (V3.1); it may be used beside it.
 pub fn virtual_touchpad(layout: EffectiveLayout, pref: Deck, pointer: Availability) -> bool {
     deck_present(layout) && effective_deck(pref, pointer == Availability::Present) == Deck::Touchpad
 }
@@ -616,6 +619,8 @@ pub mod code {
     pub const INSERT: u32 = 110;
     pub const DELETE: u32 = 111;
     pub const LEFTMETA: u32 = 125;
+    pub const VOLUMEDOWN: u32 = 114;
+    pub const VOLUMEUP: u32 = 115;
 }
 
 /// A modifier key's kind.
@@ -654,11 +659,19 @@ pub enum Kind {
     /// The Fn layer key: held, the keys in [`fn_map`] type their alternate
     /// (Insert, Page Up, Page Down); not a seat key itself.
     Fn,
-    /// The voice key (Right Alt): a plain press/release, never latched
-    /// ([`Mods`] is not involved), so a held push-to-talk ends at lift.
+    /// The dedicated microphone key: a tap toggles WowType's capture in the
+    /// shell (never a seat key and never a timer-driven state in duo-wc).
     Voice,
-    /// The strip's input-deck switch (`full` / `touchpad`).
+    /// The compact deck's dedicated left mouse button (held while another
+    /// finger moves on the touchpad).
+    MouseLeft,
+    /// The compact deck's dedicated right mouse button (a click).
+    MouseRight,
+    /// One of the strip's two input-deck profile pills (`deck_touch` /
+    /// `deck_full`; older summaries call the kind just `deck`).
     Deck,
+    /// Clear every latched or held virtual modifier.
+    ResetMods,
     /// The strip's input-method switch (the shell talks to Fcitx5).
     Ime,
 }
@@ -697,7 +710,7 @@ pub struct KeyDef {
 }
 
 /// A row's width in key units.
-pub const ROW_UNITS: f64 = 15.0;
+pub const ROW_UNITS: f64 = 30.0;
 
 fn ch(id: &'static str, code: u32) -> KeyDef {
     KeyDef { id, code, label: "", units: 1.0, kind: Kind::Char, part: Part::Whole }
@@ -823,11 +836,16 @@ pub fn fn_label(code: u32) -> &'static str {
 }
 
 /// The keyboard's rows for a board and a deck, top (the hinge side in
-/// landscape) first. The compact deck's space row is the original's; the
-/// full deck swaps a little of the space bar for an Fn key (its layer has
-/// the keys no cap of their own would fit).
+/// landscape) first: V3.1's Linux six-row board on an exact 30-column grid.
+/// ANSI is the prototype's grid directly. ISO keeps its tall Enter and the
+/// key left of Z within the same columns; the home row's last three columns
+/// are the tall Enter reaching down from the row above.
 pub fn rows(form: Form, deck: Deck) -> Vec<Vec<KeyDef>> {
-    let mut top = vec![key("esc", ESC, "Esc", 1.5)];
+    let chu = |(id, code): (&'static str, u32), units: f64| KeyDef { units, ..ch(id, code) };
+
+    // Row 1: Esc(3) + F1..F12(12 * 2) + Del(3) = 30. Home/End live in
+    // the full deck's hardware chin, not in this row.
+    let mut top = vec![key("esc", ESC, "Esc", 3.0)];
     let fkeys = [
         ("f1", F1, "F1"),
         ("f2", F2, "F2"),
@@ -842,69 +860,66 @@ pub fn rows(form: Form, deck: Deck) -> Vec<Vec<KeyDef>> {
         ("f11", F11, "F11"),
         ("f12", F12, "F12"),
     ];
-    top.extend(fkeys.iter().map(|&(id, code, label)| key(id, code, label, 0.8)));
-    top.extend([
-        key("home", HOME, "Home", 1.3),
-        key("end", END, "End", 1.3),
-        key("delete", DELETE, "Del", 1.3),
-    ]);
+    top.extend(fkeys.iter().map(|&(id, code, label)| key(id, code, label, 2.0)));
+    top.push(key("delete", DELETE, "Del", 3.0));
 
-    let mut digits: Vec<KeyDef> = DIGIT_KEYS.iter().map(|&(id, c)| ch(id, c)).collect();
-    digits.push(key("backspace", BACKSPACE, "⌫", 2.0));
+    // Row 2: thirteen character keys(13 * 2) + Backspace(4) = 30.
+    let mut digits: Vec<KeyDef> = DIGIT_KEYS.iter().map(|&k| chu(k, 2.0)).collect();
+    digits.push(key("backspace", BACKSPACE, "⌫", 4.0));
 
-    let mut q = vec![key("tab", TAB, "Tab", 1.5)];
-    q.extend(Q_KEYS.iter().map(|&(id, c)| ch(id, c)));
+    let mut q = vec![key("tab", TAB, "Tab", 3.0)];
+    q.extend(Q_KEYS.iter().map(|&k| chu(k, 2.0)));
     let mut a = Vec::new();
     let mut z = Vec::new();
     if form.iso {
+        // Row 3 ISO: Tab3 + ad01..ad12(24) + tall Enter3 = 30.
         q.push(KeyDef {
             id: "enter",
             code: ENTER,
             label: "Enter",
-            units: 1.5,
+            units: 3.0,
             kind: Kind::Key,
             part: Part::Tall,
         });
-        a.push(key("capslock", CAPSLOCK, "Caps", 1.5));
-        a.extend(A_KEYS.iter().map(|&(id, c)| ch(id, c)));
-        a.push(ch("bksl", BACKSLASH));
-        // The Enter of the row above takes the last 1.5 units.
-        z.push(modkey("shift_l", LEFTSHIFT, "Shift", 1.25, ModKind::Shift));
-        z.push(ch("lsgt", KEY_102ND));
+        // Row 4 ISO: Caps3 + ac01..ac11(22) + backslash2, with Enter's
+        // three columns reaching down at the right = 30 geometrically.
+        a.push(key("capslock", CAPSLOCK, "Caps", 3.0));
+        a.extend(A_KEYS.iter().map(|&k| chu(k, 2.0)));
+        a.push(chu(("bksl", BACKSLASH), 2.0));
+        // Row 5 ISO: Shift4 + lsgt2 + ab01..ab10(20) + Shift4 = 30.
+        z.push(modkey("shift_l", LEFTSHIFT, "Shift", 4.0, ModKind::Shift));
+        z.push(chu(("lsgt", KEY_102ND), 2.0));
+        z.extend(Z_KEYS.iter().map(|&k| chu(k, 2.0)));
+        z.push(modkey("shift_r", RIGHTSHIFT, "Shift", 4.0, ModKind::Shift));
     } else {
-        q.push(KeyDef { units: 1.5, ..ch("bksl", BACKSLASH) });
-        a.push(key("capslock", CAPSLOCK, "Caps", 1.75));
-        a.extend(A_KEYS.iter().map(|&(id, c)| ch(id, c)));
-        a.push(key("enter", ENTER, "Enter", 2.25));
-        z.push(modkey("shift_l", LEFTSHIFT, "Shift", 2.25, ModKind::Shift));
+        // Row 3 ANSI: Tab3 + ad01..ad12(24) + backslash3 = 30.
+        q.push(chu(("bksl", BACKSLASH), 3.0));
+        // Row 4 ANSI: Caps4 + ac01..ac11(22) + Enter4 = 30.
+        a.push(key("capslock", CAPSLOCK, "Caps", 4.0));
+        a.extend(A_KEYS.iter().map(|&k| chu(k, 2.0)));
+        a.push(key("enter", ENTER, "Enter", 4.0));
+        // Row 5 ANSI: Shift5 + ab01..ab10(20) + Shift5 = 30.
+        z.push(modkey("shift_l", LEFTSHIFT, "Shift", 5.0, ModKind::Shift));
+        z.extend(Z_KEYS.iter().map(|&k| chu(k, 2.0)));
+        z.push(modkey("shift_r", RIGHTSHIFT, "Shift", 5.0, ModKind::Shift));
     }
-    z.extend(Z_KEYS.iter().map(|&(id, c)| ch(id, c)));
-    z.push(modkey("shift_r", RIGHTSHIFT, "Shift", 2.75, ModKind::Shift));
 
-    let mut space = vec![
-        modkey("ctrl_l", LEFTCTRL, "Ctrl", 1.25, ModKind::Ctrl),
-        modkey("super", LEFTMETA, "Super", 1.25, ModKind::Super),
-        modkey("alt_l", LEFTALT, "Alt", 1.25, ModKind::Alt),
-        key("space", SPACE, "", if deck == Deck::Full { 4.75 } else { 5.75 }),
-        KeyDef {
-            id: "alt_r",
-            code: RIGHTALT,
-            label: "Alt",
-            units: 1.25,
-            kind: Kind::Voice,
-            part: Part::Whole,
-        },
-    ];
-    if deck == Deck::Full {
-        space.push(KeyDef { id: "fn", code: 0, label: "Fn", units: 1.0, kind: Kind::Fn, part: Part::Whole });
-    }
-    space.extend([
-        modkey("ctrl_r", RIGHTCTRL, "Ctrl", 1.25, ModKind::Ctrl),
-        key("left", LEFT, "←", 1.0),
-        KeyDef { id: "up", code: UP, label: "↑", units: 1.0, kind: Kind::Key, part: Part::Top },
+    // Row 6: Ctrl3 + Super3 + Alt3 + Space12 + right Alt3 + arrows6 = 30.
+    // The arrow cluster is Left2 + Up2/Down2 + Right2; the down arrow
+    // shares the up arrow's cell vertically. Right Alt is a normal Linux
+    // Alt/AltGr key, never the voice trigger.
+    let space = vec![
+        modkey("ctrl_l", LEFTCTRL, "Ctrl", 3.0, ModKind::Ctrl),
+        modkey("super", LEFTMETA, "Super", 3.0, ModKind::Super),
+        modkey("alt_l", LEFTALT, "Alt", 3.0, ModKind::Alt),
+        key("space", SPACE, "", 12.0),
+        modkey("alt_r", RIGHTALT, "Alt", 3.0, ModKind::AltGr),
+        key("left", LEFT, "←", 2.0),
+        KeyDef { id: "up", code: UP, label: "↑", units: 2.0, kind: Kind::Key, part: Part::Top },
         KeyDef { id: "down", code: DOWN, label: "↓", units: 0.0, kind: Kind::Key, part: Part::Bottom },
-        key("right", RIGHT, "→", 1.0),
-    ]);
+        key("right", RIGHT, "→", 2.0),
+    ];
+    let _ = deck; // Both profiles use the same V3.1 six-row board.
     vec![top, digits, q, a, z, space]
 }
 
@@ -1092,8 +1107,10 @@ pub struct Layout {
     pub row_h: f64,
     /// The touchpad (empty in the full deck: none there).
     pub touchpad: Rect,
-    /// The candidate/accessory strip (empty in the compact deck).
+    /// The candidate/accessory strip.
     pub strip: Rect,
+    /// The hardware chin (empty in the compact deck).
+    pub chin: Rect,
     /// How many layouts the seat's list had when this layout was made:
     /// the strip's menu cell exists only above one.
     pub layouts: usize,
@@ -1142,8 +1159,14 @@ pub fn layout(w: f64, h: f64, form: Form, deck: Deck, layouts: usize) -> Layout 
     // stays above the strip. The compact deck's even rows start below its
     // strip, the touchpad below them.
     let (row0_h, row_h, row0_gap, board_top) = if full {
-        let free = h - STRIP_H - STRIP_GAP - F_ROW_H - F_ROW_GAP - 2.0 * MARGIN;
-        (F_ROW_H, (free / (rows_n - 1.0)).clamp(ROW_H_MIN, ROW_H_MAX), F_ROW_GAP, 0.0)
+        // Profile B's keywell is height-limited by the keycap aspect ratio,
+        // not by whatever vertical room happens to be left. At the Duo's
+        // landscape width this keeps letter caps at height/width ≈ 1.15.
+        let stage_h = (h - CHIN_H - STRIP_GAP - (MARGIN + STRIP_H + STRIP_GAP)).max(0.0);
+        let fit_row_h = ((stage_h - F_ROW_H - F_ROW_GAP) / (rows_n - 1.0)).max(0.0);
+        let letter_cap_w = (unit * 2.0 - GAP).max(1.0);
+        let ratio_row_h = letter_cap_w * 1.15 + GAP;
+        (F_ROW_H, ratio_row_h.min(fit_row_h), F_ROW_GAP, 0.0)
     } else if landscape {
         let rh = ((h * 0.55 - 2.0 * MARGIN) / rows_n).clamp(30.0, 56.0);
         (rh, rh, 0.0, MARGIN + STRIP_H + STRIP_GAP)
@@ -1154,12 +1177,26 @@ pub fn layout(w: f64, h: f64, form: Form, deck: Deck, layouts: usize) -> Layout 
     let board_h = row0_h + row0_gap + row_h * (rows_n - 1.0);
     // Portrait keeps the board at the panel's bottom (the hands); so does
     // the full deck in either orientation.
-    let board_y = if !landscape || full { h - MARGIN - board_h } else { board_top };
+    let chin = if full { Rect::new(0.0, h - CHIN_H, w, CHIN_H) } else { Rect::new(0.0, 0.0, 0.0, 0.0) };
+    let board_y = if full {
+        // Utility strip at the top, chin at the bottom, and the constrained
+        // keywell centred in the stage between them (not stretched to fill it).
+        let stage_top = MARGIN + STRIP_H + STRIP_GAP;
+        let stage_bottom = chin.y - STRIP_GAP;
+        stage_top + ((stage_bottom - stage_top - board_h).max(0.0) / 2.0)
+    } else if !landscape {
+        h - MARGIN - board_h
+    } else {
+        board_top
+    };
     let board = Rect::new(MARGIN, board_y, unit * ROW_UNITS, board_h);
-    // Both decks' toolbar: the strip sits directly above the board (the
-    // full deck leaves its room above it; the compact deck's board starts
-    // below it).
-    let strip = Rect::new(MARGIN, (board_y - STRIP_GAP - STRIP_H).max(MARGIN), w - 2.0 * MARGIN, STRIP_H);
+    // Both decks' toolbar. Profile B's stays at the top in the same place
+    // as Profile A's; the compact deck's board starts directly below it.
+    let strip = if full {
+        Rect::new(MARGIN, MARGIN, w - 2.0 * MARGIN, STRIP_H)
+    } else {
+        Rect::new(MARGIN, (board_y - STRIP_GAP - STRIP_H).max(MARGIN), w - 2.0 * MARGIN, STRIP_H)
+    };
     let mut keys = Vec::new();
     let mut y = board_y;
     for (r, row) in rows(form, deck).into_iter().enumerate() {
@@ -1190,55 +1227,126 @@ pub fn layout(w: f64, h: f64, form: Form, deck: Deck, layouts: usize) -> Layout 
         }
         y += rh + if r == 0 { row0_gap } else { 0.0 };
     }
-    // The strip's controls: the layout-list opener at the left (only with
-    // more than one layout configured — one layout has nothing to pick,
-    // and its room goes to the input-method cell), the input method in
-    // the middle (the shell gets the tap and talks to Fcitx5), the deck
-    // switch before the voice dot's room, and Exit at the right end
-    // (Spec §45: not on a keycap).
-    let cell = Rect::new(strip.x + strip.w - EXIT_STRIP_W, strip.y, EXIT_STRIP_W, strip.h);
-    let deck_cell =
-        Rect::new(cell.x - VOICE_STRIP_W - STRIP_CONTROL_GAP - DECK_STRIP_W, strip.y, DECK_STRIP_W, strip.h);
-    let multi = layouts > 1;
-    let im_x = if multi { strip.x + STRIP_LEFT_W + STRIP_CONTROL_GAP } else { strip.x };
-    let im_w = deck_cell.x - STRIP_CONTROL_GAP - im_x;
-    if multi {
-        let menu_cell = Rect::new(strip.x, strip.y, STRIP_LEFT_W, strip.h);
+    // V3's borderless utility strip: profile pills and reset at the left,
+    // the WowType language pill and a small close affordance at the right.
+    // With several keyboard layouts a compact layout pill remains available
+    // (the existing layout menu must not regress), but the common one-layout
+    // case is exactly the prototype's three-left/one-right arrangement.
+    let control_h = (strip.h - 8.0).max(20.0);
+    let control_y = strip.y + (strip.h - control_h) / 2.0;
+    let mut strip_key = |id, label, kind, x, w| {
+        // Small controls are what V3 shows; they are not small targets.
+        // The hit cell takes the strip's whole height and a little of the
+        // gap beside the pill (never overlapping the next control), while
+        // the cap and labels keep the prototype's compact geometry.
+        let visual = Rect::new(x, control_y, w, control_h);
+        let hit_x = (x - 2.0).max(strip.x);
+        let hit_right = (x + w + 2.0).min(strip.x + strip.w);
+        let cell = Rect::new(hit_x, strip.y, hit_right - hit_x, strip.h);
         keys.push(Key {
-            def: KeyDef { id: "menu", code: 0, label: "", units: 0.0, kind: Kind::Menu, part: Part::Whole },
-            cell: menu_cell,
-            cap: menu_cell.inset(1.0),
-        });
-    }
-    if im_w >= 48.0 {
-        let cell = Rect::new(im_x, strip.y, im_w, strip.h);
-        keys.push(Key {
-            def: KeyDef { id: "ime", code: 0, label: "", units: 0.0, kind: Kind::Ime, part: Part::Whole },
+            def: KeyDef { id, code: 0, label, units: 0.0, kind, part: Part::Whole },
             cell,
-            cap: cell.inset(1.0),
+            cap: visual.inset(1.0),
         });
+    };
+    let mut x = strip.x + 2.0;
+    strip_key("deck_touch", "触控板", Kind::Deck, x, PROFILE_STRIP_W);
+    x += PROFILE_STRIP_W + STRIP_CONTROL_GAP;
+    strip_key("deck_full", "全键盘", Kind::Deck, x, PROFILE_STRIP_W);
+    x += PROFILE_STRIP_W + STRIP_CONTROL_GAP;
+    strip_key("reset_mods", "重置修饰", Kind::ResetMods, x, RESET_STRIP_W);
+    x += RESET_STRIP_W + STRIP_CONTROL_GAP;
+    if layouts > 1 {
+        strip_key("menu", "", Kind::Menu, x, STRIP_LEFT_W);
     }
-    keys.push(Key {
-        def: KeyDef { id: "deck", code: 0, label: "", units: 0.0, kind: Kind::Deck, part: Part::Whole },
-        cell: deck_cell,
-        cap: deck_cell.inset(1.0),
-    });
-    keys.push(Key {
-        def: KeyDef { id: "exit", code: 0, label: "Exit", units: 0.0, kind: Kind::Exit, part: Part::Whole },
-        cell,
-        cap: cell.inset(1.0),
-    });
+    let exit_x = strip.x + strip.w - EXIT_STRIP_W - 2.0;
+    let ime_x = (exit_x - STRIP_CONTROL_GAP - IME_STRIP_W).max(x + STRIP_LEFT_W + STRIP_CONTROL_GAP);
+    strip_key("ime", "", Kind::Ime, ime_x, IME_STRIP_W);
+    strip_key("exit", "", Kind::Exit, exit_x, EXIT_STRIP_W);
     let touchpad = if full {
         Rect::new(0.0, 0.0, 0.0, 0.0)
-    } else if landscape {
-        let top = board_y + board_h + SPACING;
-        let tw = (w * 0.52).min(w - 2.0 * MARGIN);
-        Rect::new((w - tw) / 2.0, top, tw, (h - MARGIN - 4.0 - top).max(0.0))
     } else {
-        let bottom = strip.y - SPACING;
-        Rect::new(MARGIN + 2.0, MARGIN + 2.0, w - 2.0 * MARGIN - 4.0, (bottom - MARGIN - 2.0).max(0.0))
+        let zone = if landscape {
+            let top = board_y + board_h + SPACING;
+            Rect::new(MARGIN, top, w - 2.0 * MARGIN, (h - MARGIN - 4.0 - top).max(0.0))
+        } else {
+            let bottom = strip.y - SPACING;
+            Rect::new(MARGIN + 2.0, MARGIN + 2.0, w - 2.0 * MARGIN - 4.0, (bottom - MARGIN - 2.0).max(0.0))
+        };
+        // V3.1: the two real mouse buttons live in the left flank and the
+        // microphone in the right flank; only the middle is the touchpad.
+        let pad = Rect::new(zone.x + CLICKS_W, zone.y, (zone.w - CLICKS_W - MIC_W).max(0.0), zone.h);
+        if zone.w >= CLICKS_W + MIC_W + 80.0 && zone.h >= 64.0 {
+            // V3: the mouse controls are the 44 px circles; the microphone
+            // is a 64 x 54 rounded rectangle, not a keycap or a circle.
+            let d = 44.0_f64.min(zone.h * 0.30).max(30.0);
+            let mut round_key = |id, label, kind, cx, cy| {
+                let cell = Rect::new(cx - d / 2.0, cy - d / 2.0, d, d);
+                keys.push(Key {
+                    def: KeyDef { id, code: 0, label, units: 0.0, kind, part: Part::Whole },
+                    cell,
+                    cap: cell.inset(1.0),
+                });
+            };
+            let lx = zone.x + CLICKS_W / 2.0;
+            round_key("mouse_left", "左键", Kind::MouseLeft, lx, zone.y + zone.h * 0.32);
+            round_key("mouse_right", "右键", Kind::MouseRight, lx, zone.y + zone.h * 0.72);
+            let mic_w = 64.0_f64.min(MIC_W - 8.0);
+            let mic_h = 54.0_f64.min(zone.h * 0.42);
+            let cell = Rect::new(
+                zone.x + zone.w - MIC_W + (MIC_W - mic_w) / 2.0,
+                zone.y + (zone.h - mic_h) / 2.0,
+                mic_w,
+                mic_h,
+            );
+            keys.push(Key {
+                def: KeyDef {
+                    id: "voice",
+                    code: 0,
+                    label: "🎙",
+                    units: 0.0,
+                    kind: Kind::Voice,
+                    part: Part::Whole,
+                },
+                cell,
+                cap: cell.inset(1.0),
+            });
+        }
+        pad
     };
-    Layout { size: (w, h), form, deck, keys, board, row_h, touchpad, strip, layouts }
+    if full {
+        // The 68 px hardware chin: compact 32 px pills at the left, the
+        // tactile 38 px summon pill centred, and a 38 px rounded coral
+        // microphone at the right. Home/End and volume are real seat keys;
+        // the volume pair follows the same event path as the phone's buttons.
+        let mut chin_key = |id, code, label, kind, x, y, w, h| {
+            // The chin's controls are compact visually, but they are not
+            // small targets: a finger gets the chin's whole height and the
+            // small gaps beside the cap. Two logical px each way exactly
+            // shares the four-pixel gaps in the left cluster without
+            // overlapping the next control.
+            let visual = Rect::new(x, y, w, h);
+            let hit_x = (x - 2.0).max(chin.x);
+            let hit_right = (x + w + 2.0).min(chin.x + chin.w);
+            let cell = Rect::new(hit_x, chin.y, hit_right - hit_x, chin.h);
+            keys.push(Key {
+                def: KeyDef { id, code, label, units: 0.0, kind, part: Part::Whole },
+                cell,
+                cap: visual.inset(1.0),
+            });
+        };
+        let y32 = chin.y + (chin.h - 32.0) / 2.0;
+        chin_key("chin_home", HOME, "Home", Kind::Key, MARGIN + 4.0, y32, 54.0, 32.0);
+        chin_key("chin_end", END, "End", Kind::Key, MARGIN + 62.0, y32, 54.0, 32.0);
+        chin_key("vol_down", VOLUMEDOWN, "🔉", Kind::Key, MARGIN + 120.0, y32, 38.0, 32.0);
+        chin_key("vol_up", VOLUMEUP, "🔊", Kind::Key, MARGIN + 162.0, y32, 38.0, 32.0);
+        let y38 = chin.y + (chin.h - 38.0) / 2.0;
+        let summon_w = 170.0_f64.min(w * 0.24);
+        chin_key("touchpad_call", 0, "唤出触控板", Kind::Deck, (w - summon_w) / 2.0, y38, summon_w, 38.0);
+        let mic_w = 86.0_f64.min(w * 0.12);
+        chin_key("voice", 0, "🎙", Kind::Voice, w - MARGIN - 8.0 - mic_w, y38, mic_w, 38.0);
+    }
+    Layout { size: (w, h), form, deck, keys, board, row_h, touchpad, strip, chin, layouts }
 }
 
 impl Layout {
@@ -1517,7 +1625,7 @@ pub struct KeySummary {
     pub altgr: String,
     /// What it types with the Fn layer held (drawn small; empty: itself).
     pub fnalt: String,
-    /// `key`, `mod`, `exit`, `layout`, `fn`, `voice`, `deck` or `ime`.
+    /// `key`, `mod`, `exit`, `menu`, `fn`, `voice`, `deck`, `reset` or `ime`.
     pub kind: &'static str,
 }
 
@@ -1616,6 +1724,7 @@ pub fn labels_of(def: &KeyDef, group: Option<&GroupKeys>) -> (String, String, St
 impl LayoutSummary {
     /// From a layout, with the symbols of layout `group`.
     pub fn of(layout: &Layout, group: Option<&GroupKeys>) -> Self {
+        let has_fn = layout.keys.iter().any(|k| k.def.kind == Kind::Fn);
         LayoutSummary {
             w: r1(layout.size.0),
             h: r1(layout.size.1),
@@ -1631,20 +1740,14 @@ impl LayoutSummary {
                         Kind::Menu => "menu",
                         Kind::Fn => "fn",
                         Kind::Voice => "voice",
+                        Kind::MouseLeft => "mouse_left",
+                        Kind::MouseRight => "mouse_right",
                         Kind::Deck => "deck",
+                        Kind::ResetMods => "reset",
                         Kind::Ime => "ime",
                         Kind::Char | Kind::Key => "key",
                     };
                     let (label, shift, altgr) = labels_of(&k.def, group);
-                    let label = if kind == "deck" {
-                        match layout.deck {
-                            Deck::Full => "Pad",
-                            Deck::Touchpad => "Full",
-                        }
-                        .to_owned()
-                    } else {
-                        label
-                    };
                     KeySummary {
                         id: k.def.id,
                         x: r1(k.cap.x),
@@ -1654,7 +1757,7 @@ impl LayoutSummary {
                         label,
                         shift,
                         altgr,
-                        fnalt: if matches!(k.def.kind, Kind::Char | Kind::Key) {
+                        fnalt: if has_fn && matches!(k.def.kind, Kind::Char | Kind::Key) {
                             fn_label(k.def.code).to_owned()
                         } else {
                             String::new()
@@ -1707,8 +1810,8 @@ pub struct Summary {
     pub latched: Vec<ModKind>,
     /// The list of layouts, while it is up.
     pub menu: Option<MenuSummary>,
-    /// A hardware pointer (a mouse, a trackpad) is plugged: a `touchpad`
-    /// preference presents as `full` while it is ([`effective_deck`]).
+    /// A hardware pointer (a mouse, a trackpad) is plugged. Reported for
+    /// diagnostics only: it never hides the deck or the virtual touchpad.
     pub ext_pointer: bool,
     /// A keyboard one can type on is plugged: the virtual deck is
     /// suspended and the panel is a normal workspace again.
@@ -1875,14 +1978,17 @@ mod tests {
             let l = layout(757.0, 538.0, Form { iso }, Deck::Touchpad, 2);
             assert_eq!(
                 l.keys.len(),
-                rows(Form { iso }, Deck::Touchpad).iter().map(|r| r.len()).sum::<usize>() + 4 // the strip's menu, IME, deck and exit
+                rows(Form { iso }, Deck::Touchpad).iter().map(|r| r.len()).sum::<usize>() + 9 // strip profiles/reset/menu/IME/exit + mouse buttons/mic
             );
             assert!((l.board.y - (MARGIN + STRIP_H + STRIP_GAP)).abs() < 1e-9);
             assert!(l.touchpad.y >= l.board.y + l.board.h + SPACING - 1e-9);
             assert!(l.touchpad.y + l.touchpad.h <= 538.0);
             assert!(l.touchpad.h > 150.0 && l.touchpad.w > 300.0, "{:?}", l.touchpad);
             // Centred.
-            assert!(((l.touchpad.x + l.touchpad.w / 2.0) - 757.0 / 2.0).abs() < 1e-6);
+            assert!(((l.touchpad.x + l.touchpad.w / 2.0) - 757.0 / 2.0).abs() < 8.0);
+            assert!(l.index_of("mouse_left").is_some());
+            assert!(l.index_of("mouse_right").is_some());
+            assert!(l.index_of("voice").is_some());
             check_layout(&l, 757.0, 538.0);
             // A letter about as wide as tall.
             let q = &l.keys[l.index_of("ad01").unwrap()];
@@ -1942,8 +2048,21 @@ mod tests {
         let l = layout(757.0, 538.0, Form::default(), Deck::Touchpad, 2);
         let at = |id: &str| l.keys[l.index_of(id).unwrap()].cap.center();
         for id in [
-            "ad01", "space", "enter", "shift_l", "f5", "up", "down", "left", "exit", "menu", "alt_r", "ime",
-            "deck",
+            "ad01",
+            "space",
+            "enter",
+            "shift_l",
+            "f5",
+            "up",
+            "down",
+            "left",
+            "exit",
+            "menu",
+            "alt_r",
+            "ime",
+            "deck_touch",
+            "deck_full",
+            "reset_mods",
         ] {
             let (x, y) = at(id);
             assert_eq!(l.key_at(x, y).map(|i| l.keys[i].def.id), Some(id));
@@ -2115,7 +2234,7 @@ mod tests {
         let s = LayoutSummary::of(&layout(757.0, 538.0, hu.form, Deck::Touchpad, 2), Some(hu));
         let by_id = |id: &str| s.keys.iter().find(|k| k.id == id).unwrap().clone();
         assert_eq!(by_id("menu").label, "HU");
-        assert_eq!(by_id("alt_r").label, "Alt"); // the voice key's own label, on every layout
+        assert_eq!(by_id("alt_r").label, "AltGr"); // Right Alt is a normal Linux Alt/AltGr key
         assert_eq!(by_id("lsgt").label, "í");
         assert!(s.iso);
     }
@@ -2205,7 +2324,7 @@ mod tests {
             assert_eq!(menu.def.kind, Kind::Menu);
             assert!(menu.cell.x + menu.cell.w <= ime.cell.x + 1e-6);
             let one_ime = &one.keys[one.index_of("ime").unwrap()];
-            assert!(one_ime.cell.x < ime.cell.x, "the freed room is the IME cell's");
+            assert_eq!(one_ime.cell.x, ime.cell.x, "the WowType pill keeps zero visual jump");
             check_layout(&one, 757.0, 538.0);
             check_layout(&several, 757.0, 538.0);
         }
@@ -2227,20 +2346,58 @@ mod tests {
         let s = LayoutSummary::of(&layout(757.0, 538.0, Form { iso: true }, Deck::Touchpad, 2), b.group(0));
         assert_eq!(
             s.keys.len(),
-            rows(Form { iso: true }, Deck::Touchpad).iter().map(|r| r.len()).sum::<usize>() + 4 // the strip's menu, IME, deck and exit
+            rows(Form { iso: true }, Deck::Touchpad).iter().map(|r| r.len()).sum::<usize>() + 9 // strip profiles/reset/menu/IME/exit + mouse buttons/mic
         );
         assert_eq!(s.keys.iter().filter(|k| k.kind == "mod").count(), 6);
         assert_eq!(s.keys.iter().filter(|k| k.kind == "voice").count(), 1);
         assert_eq!(s.keys.iter().filter(|k| k.kind == "menu").count(), 1);
         assert_eq!(s.keys.iter().filter(|k| k.kind == "ime").count(), 1);
-        assert_eq!(s.keys.iter().filter(|k| k.kind == "deck").count(), 1);
-        assert_eq!(s.keys.iter().find(|k| k.id == "deck").unwrap().label, "Full");
+        assert_eq!(s.keys.iter().filter(|k| k.kind == "deck").count(), 2);
+        assert_eq!(s.keys.iter().find(|k| k.id == "deck_touch").unwrap().label, "触控板");
+        assert_eq!(s.keys.iter().find(|k| k.id == "deck_full").unwrap().label, "全键盘");
+        assert_eq!(s.keys.iter().filter(|k| k.kind == "reset").count(), 1);
         let json = serde_json::to_value(&s).unwrap();
         assert_eq!(json["keys"][0]["id"], "esc");
         assert_eq!(json["touchpad"].as_array().unwrap().len(), 4);
         let ae10 = s.keys.iter().find(|k| k.id == "ae10").unwrap();
         assert_eq!((ae10.label.as_str(), ae10.shift.as_str(), ae10.altgr.as_str()), ("ö", "Ö", "˝"));
         assert_eq!(serde_json::to_value(ModKind::AltGr).unwrap(), "altgr");
+    }
+
+    #[test]
+    fn v31_rows_are_thirty_columns_and_the_compact_pad_is_flanked() {
+        let expected: [&[f64]; 6] = [
+            &[3.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 3.0],
+            &[2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 4.0],
+            &[3.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 3.0],
+            &[4.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 4.0],
+            &[5.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 5.0],
+            &[3.0, 3.0, 3.0, 12.0, 3.0, 2.0, 2.0, 0.0, 2.0],
+        ];
+        let ansi = rows(Form::default(), Deck::Touchpad);
+        for (row, spans) in ansi.iter().zip(expected) {
+            let actual: Vec<f64> = row.iter().map(|k| k.units).collect();
+            assert_eq!(actual, spans);
+            assert!((actual.iter().sum::<f64>() - 30.0).abs() < 1e-9);
+        }
+        // ISO keeps the same outer grid: its tall Enter's three columns
+        // continue into the home row, so that row's own keys span 27.
+        let iso = rows(Form { iso: true }, Deck::Touchpad);
+        assert!((iso[2].iter().map(|k| k.units).sum::<f64>() - 30.0).abs() < 1e-9);
+        assert!((iso[3].iter().map(|k| k.units).sum::<f64>() - 27.0).abs() < 1e-9);
+        assert!((iso[4].iter().map(|k| k.units).sum::<f64>() - 30.0).abs() < 1e-9);
+        let l = layout(757.0, 538.0, Form::default(), Deck::Touchpad, 1);
+        for id in ["mouse_left", "mouse_right"] {
+            let i = l.index_of(id).unwrap();
+            assert!(l.keys[i].cap.w <= 46.0 && l.keys[i].cap.h <= 46.0, "{} not circular-sized", id);
+        }
+        let voice = &l.keys[l.index_of("voice").unwrap()];
+        assert!(voice.cap.w > voice.cap.h && voice.cap.w <= 66.0 && voice.cap.h <= 56.0, "{:?}", voice.cap);
+        let left = &l.keys[l.index_of("mouse_left").unwrap()].cell;
+        let right = &l.keys[l.index_of("mouse_right").unwrap()].cell;
+        assert!(left.x + left.w <= l.touchpad.x + 1e-9);
+        assert!(right.x + right.w <= l.touchpad.x + 1e-9);
+        assert!(l.touchpad.w > 300.0);
     }
 
     #[test]
@@ -2251,38 +2408,74 @@ mod tests {
             // No touchpad at all: no surface, no touch region.
             assert_eq!(l.touchpad.w, 0.0);
             assert!(!l.on_touchpad(400.0, 550.0));
-            // The board hugs the bottom edge, the strip right above it;
-            // the room left is the open area over the strip — the keys are
-            // never stretched to fill it.
-            assert!((l.board.y + l.board.h - (600.0 - MARGIN)).abs() < 1e-9);
-            assert!((l.strip.y + l.strip.h - (l.board.y - STRIP_GAP)).abs() < 1e-9);
+            // The strip stays at the top, the chin at the bottom, and the
+            // constrained keywell is centred in the stage rather than being
+            // stretched to the chin.
+            assert!((l.strip.y - MARGIN).abs() < 1e-9);
+            assert!((l.chin.h - CHIN_H).abs() < 1e-9);
+            assert!(l.board.y > l.strip.y + l.strip.h + STRIP_GAP);
+            assert!(l.board.y + l.board.h < l.chin.y - STRIP_GAP);
+            let above = l.board.y - (l.strip.y + l.strip.h + STRIP_GAP);
+            let below = l.chin.y - STRIP_GAP - (l.board.y + l.board.h);
+            assert!((above - below).abs() < 1e-6, "above {above} below {below}");
             assert!((l.strip.w - (800.0 - 2.0 * MARGIN)).abs() < 1e-9);
-            assert!(l.strip.y > MARGIN, "the spec's heights leave room above");
             check_layout(&l, 800.0, 600.0);
-            // The spec's proportions: the letter rows in their band, the
-            // function row slimmer with the laptop's gap under it.
-            assert!(l.row_h >= 62.0 && l.row_h <= 74.0, "{:?}", l.row_h);
+            // The spec's proportions: the letter rows follow the key width's
+            // near-square ratio instead of filling all vertical room.
+            let qcell = &l.keys[l.index_of("ad01").unwrap()].cell;
+            let ratio = qcell.h / qcell.w;
+            assert!((1.10..=1.20).contains(&ratio), "ratio {ratio} cell {:?}", qcell);
             let esc = &l.keys[l.index_of("esc").unwrap()];
             assert!((esc.cell.h - F_ROW_H).abs() < 1e-9, "{:?}", esc.cell);
             let one = &l.keys[l.index_of("ae01").unwrap()];
             assert!((one.cell.y - (esc.cell.y + esc.cell.h + F_ROW_GAP)).abs() < 1e-9);
             let q = &l.keys[l.index_of("ad01").unwrap()];
             assert!(q.cap.w >= 44.0 && q.cap.w <= 60.0, "{:?}", q.cap);
-            // Its own Fn key; the voice key is Right Alt, Right Ctrl a modifier.
-            assert_eq!(l.keys[l.index_of("fn").unwrap()].def.kind, Kind::Fn);
-            assert_eq!(l.keys[l.index_of("alt_r").unwrap()].def.kind, Kind::Voice);
-            assert_eq!(l.keys[l.index_of("ctrl_r").unwrap()].def.kind, Kind::Mod(ModKind::Ctrl));
+            // V3.1 has no Fn or Right Ctrl cap; right Alt is a normal
+            // Linux Alt/AltGr key and the chin owns Home/End and volume.
+            assert!(l.index_of("fn").is_none());
+            assert!(l.index_of("ctrl_r").is_none());
+            assert_eq!(l.keys[l.index_of("alt_r").unwrap()].def.kind, Kind::Mod(ModKind::AltGr));
+            assert_eq!(l.keys[l.index_of("chin_home").unwrap()].def.code, HOME);
+            assert_eq!(l.keys[l.index_of("chin_end").unwrap()].def.code, END);
+            assert_eq!(l.keys[l.index_of("vol_down").unwrap()].def.code, VOLUMEDOWN);
+            assert_eq!(l.keys[l.index_of("vol_up").unwrap()].def.code, VOLUMEUP);
+            assert_eq!(l.keys[l.index_of("touchpad_call").unwrap()].def.kind, Kind::Deck);
         }
+    }
+
+    #[test]
+    fn the_chin_controls_have_finger_sized_hit_cells() {
+        let l = layout(800.0, 600.0, Form::default(), Deck::Full, 1);
+        for id in ["chin_home", "chin_end", "vol_down", "vol_up", "touchpad_call", "voice"] {
+            let key = &l.keys[l.index_of(id).unwrap()];
+            assert_eq!((key.cell.y, key.cell.h), (l.chin.y, l.chin.h), "{id}");
+            assert!(key.cap.h < key.cell.h, "{id}");
+        }
+        // A finger high or low in the chin, but in a control's column, is
+        // still on that control; the pill-sized visual is not the whole target.
+        assert_eq!(l.key_at(145.0, 540.0).map(|i| l.keys[i].def.id), Some("vol_down"));
+        assert_eq!(l.key_at(145.0, 590.0).map(|i| l.keys[i].def.id), Some("vol_down"));
+        // The four-pixel gaps in the left cluster belong to the neighbours
+        // half and half rather than being dead strips.
+        assert_eq!(l.key_at(65.9, 566.0).map(|i| l.keys[i].def.id), Some("chin_home"));
+        assert_eq!(l.key_at(66.0, 566.0).map(|i| l.keys[i].def.id), Some("chin_end"));
+        assert_eq!(l.key_at(165.9, 566.0).map(|i| l.keys[i].def.id), Some("vol_down"));
+        assert_eq!(l.key_at(166.0, 566.0).map(|i| l.keys[i].def.id), Some("vol_up"));
+        // The empty chin between the left cluster and the centred summon
+        // pill remains inert: only the controls' own columns grow.
+        assert_eq!(l.key_at(260.0, 566.0), None);
+        check_layout(&l, 800.0, 600.0);
     }
 
     #[test]
     fn the_full_keyboard_in_portrait() {
         let l = layout(600.0, 800.0, Form::default(), Deck::Full, 1);
         assert_eq!(l.touchpad.w, 0.0);
-        // Bottom-anchored here too: the keys and their strip keep the same
-        // size and stay by the hands.
-        assert!((l.board.y + l.board.h - (800.0 - MARGIN)).abs() < 1e-9);
-        assert!((l.strip.y + l.strip.h - (l.board.y - STRIP_GAP)).abs() < 1e-9);
+        // The same top-strip/centred-keywell/bottom-chin structure applies.
+        assert!((l.strip.y - MARGIN).abs() < 1e-9);
+        assert!(l.board.y > l.strip.y + l.strip.h);
+        assert!(l.board.y + l.board.h < 800.0 - CHIN_H);
         check_layout(&l, 600.0, 800.0);
     }
 
@@ -2297,12 +2490,23 @@ mod tests {
         assert_eq!(exit.def.kind, Kind::Exit);
         assert!(exit.cell.y >= l.strip.y && exit.cell.y + exit.cell.h <= l.strip.y + l.strip.h);
         assert!(exit.cell.x + exit.cell.w <= l.strip.x + l.strip.w + 1e-9);
-        let deck = &l.keys[l.index_of("deck").unwrap()];
+        // Small visual pills still get the strip's whole height as a touch target.
+        let full = &l.keys[l.index_of("deck_full").unwrap()];
+        assert_eq!((full.cell.y, full.cell.h), (l.strip.y, l.strip.h));
+        assert!(full.cap.h < full.cell.h);
+        let edge_x = full.cap.x + full.cap.w + 1.5;
+        assert_eq!(l.key_at(edge_x, full.cell.y + 1.0).map(|i| l.keys[i].def.id), Some("deck_full"));
+        let deck_touch = &l.keys[l.index_of("deck_touch").unwrap()];
+        let deck_full = &l.keys[l.index_of("deck_full").unwrap()];
+        let reset = &l.keys[l.index_of("reset_mods").unwrap()];
         let ime = &l.keys[l.index_of("ime").unwrap()];
-        assert_eq!((deck.def.kind, ime.def.kind), (Kind::Deck, Kind::Ime));
-        assert!(ime.cell.x >= l.strip.x + STRIP_LEFT_W);
-        assert!(ime.cell.x + ime.cell.w < deck.cell.x);
-        assert!(deck.cell.x + deck.cell.w < exit.cell.x);
+        assert_eq!(
+            (deck_touch.def.kind, deck_full.def.kind, reset.def.kind, ime.def.kind),
+            (Kind::Deck, Kind::Deck, Kind::ResetMods, Kind::Ime)
+        );
+        assert!(deck_touch.cell.x + deck_touch.cell.w < deck_full.cell.x);
+        assert!(deck_full.cell.x + deck_full.cell.w < reset.cell.x);
+        assert!(ime.cell.x + ime.cell.w < exit.cell.x);
         assert!(l.index_of("fn").is_none());
         assert!((l.row_h - ((600.0 * 0.55 - 2.0 * MARGIN) / 6.0)).abs() < 1e-9);
         check_layout(&l, 800.0, 600.0);
@@ -2335,27 +2539,22 @@ mod tests {
             "alt_l",
             "space",
             "alt_r",
-            "ctrl_r",
             "left",
             "up",
             "down",
             "right",
-            "home",
-            "end",
             "delete",
-            "fn",
+            "chin_home",
+            "chin_end",
         ] {
             assert!(l.index_of(id).is_some(), "{id} missing");
         }
-        // And the Fn layer types what has no cap: Insert, Page Up/Down.
-        assert_eq!(fn_map(DELETE), INSERT);
-        assert_eq!(fn_map(UP), PAGEUP);
-        assert_eq!(fn_map(DOWN), PAGEDOWN);
-        assert_eq!(fn_map(A), A, "an unmapped key types itself");
+        // V3.1 has no Fn key; the movement keys type themselves directly.
+        assert!(l.index_of("fn").is_none());
+        assert!(l.index_of("ctrl_r").is_none());
         let s = LayoutSummary::of(&l, None);
         let by_id = |id: &str| s.keys.iter().find(|k| k.id == id).unwrap();
-        assert_eq!(by_id("delete").fnalt, "Ins");
-        assert_eq!(by_id("up").fnalt, "Pg↑");
+        assert_eq!(by_id("up").fnalt, "");
         assert_eq!(by_id("ad01").fnalt, "");
         assert_eq!(s.strip.len(), 4);
         assert_eq!(s.touchpad, [0.0, 0.0, 0.0, 0.0]);
@@ -2371,11 +2570,11 @@ mod tests {
     }
 
     #[test]
-    fn a_plugged_pointer_presents_the_touchpad_deck_as_full() {
+    fn a_plugged_pointer_leaves_the_touchpad_deck_alone() {
         // The preference rules: a hardware pointer hides only the
         // touchpad deck; `full` has none to hide; unplugged, the
         // preference presents itself.
-        assert_eq!(effective_deck(Deck::Touchpad, true), Deck::Full);
+        assert_eq!(effective_deck(Deck::Touchpad, true), Deck::Touchpad);
         assert_eq!(effective_deck(Deck::Touchpad, false), Deck::Touchpad);
         assert_eq!(effective_deck(Deck::Full, true), Deck::Full);
         assert_eq!(effective_deck(Deck::Full, false), Deck::Full);
@@ -2424,15 +2623,16 @@ mod tests {
     }
 
     #[test]
-    fn the_virtual_touchpad_needs_a_deck_and_no_pointer() {
+    fn the_virtual_touchpad_needs_only_the_deck_and_its_preference() {
         type A = Availability;
         type E = EffectiveLayout;
         let cases: &[(EffectiveLayout, Deck, Availability, bool)] = &[
             // Input deck with the `touchpad` preference and no hardware
             // pointer: the virtual touchpad is on the panel.
             (E::VirtualInput, Deck::Touchpad, A::Absent, true),
-            // A pointer plugged: the second touchpad goes.
-            (E::VirtualInput, Deck::Touchpad, A::Present, false),
+            // A pointer plugged: the virtual pad stays; they may be used
+            // side by side (V3.1).
+            (E::VirtualInput, Deck::Touchpad, A::Present, true),
             // Undecided: keep an input path.
             (E::VirtualInput, Deck::Touchpad, A::Unknown, true),
             // `full` has no touchpad part.
@@ -2621,13 +2821,13 @@ mod tests {
         let roles = |layout| panel_roles(true, layout, "DSI-1", "DSI-2");
 
         // A USB-C dock plugged: a display on it (no input device) and a
-        // mouse. Mouse-only never flips the layout; the deck keeps the
-        // virtual keyboard, its duplicate touchpad folded.
+        // mouse. Mouse-only never flips the layout or folds the virtual
+        // touchpad; the deck keeps the whole chosen profile.
         let layout = resolve_layout(true, LayoutPref::Auto, A::Absent);
         assert_eq!(layout, E::VirtualInput);
         assert_eq!(roles(layout).input_deck.as_deref(), Some("DSI-2"));
         assert!(virtual_touchpad(layout, Deck::Touchpad, A::Absent));
-        assert!(!virtual_touchpad(layout, Deck::Touchpad, A::Present));
+        assert!(virtual_touchpad(layout, Deck::Touchpad, A::Present));
 
         // The dock's keyboard arrives: both panels' roles, the deck gone.
         // A display on the dock is no input to this: same before, same

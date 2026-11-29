@@ -18,21 +18,27 @@ import sys
 import tempfile
 import time
 
-KEYS = {"power": ("pmic_pwrkey", 116), "volup": ("gpio-keys", 115), "voldown": ("pmic_resin", 114)}
+KEYS = {
+    # Duo 2 names first, Duo 1's PM8941 names as fallbacks.
+    "power": (("pmic_pwrkey", "pm8941_pwrkey"), 116),
+    "volup": ("gpio-keys", 115),
+    "voldown": (("pmic_resin", "pm8941_resin"), 114),
+}
 EV_SYN, EV_KEY = 0, 1
 
 
-def find_device(name):
-    for entry in sorted(os.listdir("/sys/class/input")):
-        if not entry.startswith("event"):
-            continue
-        try:
-            with open("/sys/class/input/%s/device/name" % entry) as f:
-                if f.read().strip() == name:
-                    return "/dev/input/" + entry
-        except OSError:
-            continue
-    raise SystemExit("no input device named %r" % name)
+def find_device(names):
+    for name in names if isinstance(names, tuple) else (names,):
+        for entry in sorted(os.listdir("/sys/class/input")):
+            if not entry.startswith("event"):
+                continue
+            try:
+                with open("/sys/class/input/%s/device/name" % entry) as f:
+                    if f.read().strip() == name:
+                        return "/dev/input/" + entry
+            except OSError:
+                continue
+    raise SystemExit("no input device named %r" % (names,))
 
 
 def write(dev, kind, code, value):

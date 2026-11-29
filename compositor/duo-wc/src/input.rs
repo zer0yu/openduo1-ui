@@ -319,6 +319,9 @@ pub fn handle(state: &mut DuoWc, event: InputEvent<LibinputInputBackend>) {
             state.laptop_input_devices_changed();
         }
         InputEvent::DeviceRemoved { device } => {
+            if device.has_capability(DeviceCapability::Touch) {
+                touch_device_removed(state, &device);
+            }
             crate::tablet::device_removed(state, &device);
             crate::penbutton::device_removed(&device);
             let changed = state.devices.remove(device.sysname());
@@ -380,46 +383,66 @@ pub fn handle(state: &mut DuoWc, event: InputEvent<LibinputInputBackend>) {
         }
         InputEvent::TouchUp { event } => touch_up(state, event.seat_slot(), Event::time_msec(&event)),
         InputEvent::TouchFrame { .. } => touch_frame(state),
-        InputEvent::TouchCancel { .. } => {
-            let cancelled: Vec<(u32, String)> =
-                state.touch_slots.iter().map(|(slot, ts)| (*slot, ts.output.clone())).collect();
-            for (slot, out) in cancelled {
-                state.touch_trace.touch(crate::touchtrace::Ev::Cancel { out, slot });
-            }
-            state.trackpad_cancel();
-            state.laptop_touch_cancel();
-            if state.desk.drag.as_ref().map(|d| d.touch.is_some()) == Some(true) {
-                state.desk_drag_cancel();
-            }
-            state.cancel_all_touches();
-            state.touch_slots.clear();
-            state.pending_focus.clear();
-            state.osk_keys.clear();
-            state.held_touches.clear();
-            for (_, touch) in state.swipes.drain() {
-                if let Some(timer) = touch.timer {
-                    state.loop_handle.remove(timer);
-                }
-            }
-            state.taskview.touches.clear();
-            if state.divider.take().is_some() {
-                state.queue_redraw_all();
-            }
-            state.carry.holds.clear();
-            state.carry.ignored.clear();
-            state.carry.back = None;
-            state.tent_taps.clear();
-            state.tent_double.reset();
-            if let Some(drag) = state.carry.drag.as_mut() {
-                // Back where it was.
-                drag.target = None;
-                state.drag_drop("touch cancelled");
-            }
-            // A window let go at the hinge: no finger picks it up again.
-            state.landing_forget();
-            state.queue_redraw_all();
-        }
+        InputEvent::TouchCancel { .. } => cancel_touch_input(state),
         _ => {}
+    }
+}
+
+/// Every touch ends at once: libinput's cancel, or a touch device going away
+/// while its contacts are down.
+fn cancel_touch_input(state: &mut DuoWc) {
+    let cancelled: Vec<(u32, String)> =
+        state.touch_slots.iter().map(|(slot, ts)| (*slot, ts.output.clone())).collect();
+    for (slot, out) in cancelled {
+        state.touch_trace.touch(crate::touchtrace::Ev::Cancel { out, slot });
+    }
+    state.trackpad_cancel();
+    state.laptop_touch_cancel();
+    if state.desk.drag.as_ref().map(|d| d.touch.is_some()) == Some(true) {
+        state.desk_drag_cancel();
+    }
+    state.cancel_all_touches();
+    state.touch_slots.clear();
+    state.pending_focus.clear();
+    state.osk_keys.clear();
+    state.held_touches.clear();
+    for (_, touch) in state.swipes.drain() {
+        if let Some(timer) = touch.timer {
+            state.loop_handle.remove(timer);
+        }
+    }
+    state.taskview.touches.clear();
+    if state.divider.take().is_some() {
+        state.queue_redraw_all();
+    }
+    state.carry.holds.clear();
+    state.carry.ignored.clear();
+    state.carry.back = None;
+    state.tent_taps.clear();
+    state.tent_double.reset();
+    if let Some(drag) = state.carry.drag.as_mut() {
+        // Back where it was.
+        drag.target = None;
+        state.drag_drop("touch cancelled");
+    }
+    // A window let go at the hinge: no finger picks it up again.
+    state.landing_forget();
+    state.queue_redraw_all();
+}
+
+/// A touch device went away. Laptop and trackpad touches never enter
+/// `touch_slots`, so their owners decide whether the panel had live touches;
+/// either way the cancellation above releases any buttons those touches hold.
+fn touch_device_removed(state: &mut DuoWc, device: &libinput::Device) {
+    let Some(output) = device.output_name().map(|o| o.into_owned()) else {
+        return;
+    };
+    if state.touch_slots.values().any(|slot| slot.output == output)
+        || state.laptop_touching(&output)
+        || state.trackpad_touching(&output)
+    {
+        info!(device = %device.name(), output, "touch device gone: cancelling its touches");
+        cancel_touch_input(state);
     }
 }
 

@@ -109,17 +109,16 @@ KEYS = [
     },
 ]
 
-# The strip's caps as duo-wc publishes them ([6, 118, 788, 36] panel):
-# with several layouts the left cell (menu) carries the layout in force
-# and opens the list; the IME button takes the room after it, the deck
-# switch is before the voice dot's room, Exit at the right end. With one
-# layout there is no menu cell and the IME button starts at the edge.
+# The V3 strip's caps as duo-wc publishes them: profile pills, reset,
+# an optional compact keyboard-layout menu pill, WowType at the right and
+# a small close affordance. One-layout systems omit only `menu`; the
+# WowType pill does not move.
 MENU_KEY = {
     "id": "menu",
-    "x": 8.0,
-    "y": 119.0,
-    "w": 120.0,
-    "h": 34.0,
+    "x": 264.0,
+    "y": 10.0,
+    "w": 54.0,
+    "h": 28.0,
     "label": "DE",
     "shift": "",
     "altgr": "",
@@ -128,34 +127,64 @@ MENU_KEY = {
 
 STRIP_KEYS = [
     {
+        "id": "deck_touch",
+        "x": 8.0,
+        "y": 10.0,
+        "w": 74.0,
+        "h": 28.0,
+        "label": "触控板",
+        "shift": "",
+        "altgr": "",
+        "kind": "deck",
+    },
+    {
+        "id": "deck_full",
+        "x": 88.0,
+        "y": 10.0,
+        "w": 74.0,
+        "h": 28.0,
+        "label": "全键盘",
+        "shift": "",
+        "altgr": "",
+        "kind": "deck",
+    },
+    {
+        "id": "reset_mods",
+        "x": 168.0,
+        "y": 10.0,
+        "w": 90.0,
+        "h": 28.0,
+        "label": "重置修饰",
+        "shift": "",
+        "altgr": "",
+        "kind": "reset",
+    },
+    {
         "id": "ime",
-        "x": 132.0,
-        "y": 119.0,
-        "w": 384.0,
-        "h": 34.0,
+        "x": 620.0,
+        "y": 10.0,
+        "w": 132.0,
+        "h": 28.0,
         "label": "",
         "shift": "",
         "altgr": "",
         "kind": "ime",
     },
     {
-        "id": "deck",
-        "x": 524.0,
-        "y": 119.0,
-        "w": 94.0,
-        "h": 34.0,
-        "label": "Full",
+        "id": "exit",
+        "x": 758.0,
+        "y": 10.0,
+        "w": 34.0,
+        "h": 28.0,
+        "label": "",
         "shift": "",
         "altgr": "",
-        "kind": "deck",
+        "kind": "exit",
     },
 ]
 
-# One layout: no menu cell, the freed room is the IME button's.
-STRIP_KEYS_ONE = [
-    dict(STRIP_KEYS[0], x=8.0, w=508.0),
-    STRIP_KEYS[1],
-]
+# One layout: no menu cell; the rest of the strip does not move.
+STRIP_KEYS_ONE = STRIP_KEYS
 
 MENU = {
     "rect": [100.0, 120.0, 500.0, 100.0],
@@ -297,12 +326,12 @@ class Labels(unittest.TestCase):
     def by_id(self, st):
         return {l.key_id: l for l in lm.labels(st)}
 
-    def test_letters_follow_shift_and_caps(self):
-        self.assertEqual(self.by_id(state())["ad01"].main, "q")
+    def test_letter_keycaps_are_uppercase_like_physical_keys(self):
+        self.assertEqual(self.by_id(state())["ad01"].main, "Q")
         self.assertEqual(self.by_id(state(shift=True))["ad01"].main, "Q")
         self.assertEqual(self.by_id(state(caps=True))["ad01"].main, "Q")
         # Shift with Caps Lock: lower case again, as xkb types it.
-        self.assertEqual(self.by_id(state(shift=True, caps=True))["ad01"].main, "q")
+        self.assertEqual(self.by_id(state(shift=True, caps=True))["ad01"].main, "Q")
         # The Hungarian letters on the digit row are letters too.
         self.assertEqual(self.by_id(state(shift=True))["ae10"].main, "Ö")
         self.assertEqual(self.by_id(state(caps=True))["ae10"].main, "Ö")
@@ -318,7 +347,7 @@ class Labels(unittest.TestCase):
 
     def test_the_altgr_symbol_small_and_big_with_altgr(self):
         v = self.by_id(state())["ab04"]
-        self.assertEqual((v.main, v.third), ("v", "@"))
+        self.assertEqual((v.main, v.third), ("V", "@"))
         v = self.by_id(state(altgr=True))["ab04"]
         self.assertEqual((v.main, v.third), ("@", ""))
         # A key with nothing on AltGr stays as it is.
@@ -344,7 +373,7 @@ class Labels(unittest.TestCase):
         labels = self.by_id(state())
         self.assertLess(labels["esc"].size, labels["left"].size)
         self.assertEqual(labels["shift_l"].main, "Shift")
-        self.assertEqual(labels["exit"].corner, "×")
+        self.assertEqual((labels["exit"].main, labels["exit"].corner), ("×", ""))
         # At the cap's place.
         self.assertEqual(
             (labels["ad01"].x, labels["ad01"].y, labels["ad01"].w, labels["ad01"].h),
@@ -394,47 +423,39 @@ class Strip(unittest.TestCase):
         by_id = {l.key_id: l for l in lm.strip_labels(state(strip=STRIP))}
         self.assertNotIn("strip:layout", by_id)
         # An engine name that has not come in yet still leaves a target.
-        self.assertEqual(by_id["strip:im"].main, "IME")
+        self.assertEqual(by_id["strip:im"].main, "WowType")
 
     def test_one_layouts_im_cell_starts_at_the_edge(self):
         st = state(strip=STRIP, strip_keys=STRIP_KEYS_ONE)
         by_id = {l.key_id: l for l in lm.strip_labels(st, "WowType 拼音·EN")}
-        self.assertEqual(by_id["strip:im"].x, 8.0)
+        self.assertEqual(by_id["strip:im"].x, 620.0)
 
     def test_the_input_method_on_its_button(self):
         labels = lm.strip_labels(state(strip=STRIP), "WowType 拼音·中", "ready")
         by_id = {l.key_id: l for l in labels}
         im = by_id["strip:im"]
-        self.assertEqual(im.main, "WowType 拼音·中")
+        self.assertEqual(im.main, "WowType · 中")
         # On the cap duo-wc hit-tests as the IME button.
-        self.assertEqual((im.x, im.y, im.w, im.h), (132.0, 119.0, 384.0, 34.0))
-        # The voice dot sits between the deck switch and the exit key.
-        voice = by_id["strip:voice"]
-        self.assertEqual(voice.main, "●")
-        self.assertEqual(voice.kind, "voice-ready")
-        self.assertGreaterEqual(voice.x, 524.0 + 94.0)
-        self.assertLessEqual(voice.x + voice.w, 700.0)
+        self.assertEqual((im.x, im.y, im.w, im.h), (620.0, 10.0, 132.0, 28.0))
+        self.assertNotIn("strip:voice", by_id)
 
-    def test_the_deck_switch_is_a_cap_label(self):
-        by_id = {l.key_id: l for l in lm.labels(state(strip=STRIP))}
-        self.assertEqual((by_id["deck"].main, by_id["deck"].kind), ("Full", "deck"))
+    def test_the_profile_pills_are_cap_labels(self):
+        st = state(strip=STRIP)
+        st["laptop"]["deck"] = "touchpad"
+        by_id = {l.key_id: l for l in lm.labels(st)}
+        self.assertEqual((by_id["deck_touch"].main, by_id["deck_touch"].kind), ("触控板", "deck-active"))
+        self.assertEqual((by_id["deck_full"].main, by_id["deck_full"].kind), ("全键盘", "deck-inactive"))
 
-    def test_the_voice_dot_only_in_its_states(self):
-        live = {l.key_id: l for l in lm.strip_labels(state(strip=STRIP), "", "listening")}
-        self.assertEqual(live["strip:voice"].kind, "voice-live")
-        self.assertNotIn(
-            "strip:voice",
-            {l.key_id for l in lm.strip_labels(state(strip=STRIP), "", "")},
-        )
-        self.assertNotIn(
-            "strip:voice",
-            {l.key_id for l in lm.strip_labels(state(strip=STRIP), "", "off")},
-        )
+    def test_no_legacy_voice_dot_in_any_state(self):
+        for voice in ("", "off", "ready", "listening", "error"):
+            self.assertNotIn(
+                "strip:voice",
+                {l.key_id for l in lm.strip_labels(state(strip=STRIP), "", voice)},
+            )
 
     def test_an_error_is_amber_and_the_middle_cell_names_it(self):
         labels = lm.strip_labels(state(strip=STRIP), "WowType — no microphone", "error")
         by_id = {l.key_id: l for l in labels}
-        self.assertEqual(by_id["strip:voice"].kind, "voice-error")
         self.assertEqual(by_id["strip:im"].main, "WowType — no microphone")
 
 

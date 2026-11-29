@@ -8,6 +8,10 @@
     sudo tools/touch.py left hold 0.5 0.5 [ms]
     sudo tools/touch.py left liftdrag 0.25 0.5 0.5 0.1 [ms] [hold-ms] [end-hold-ms]
                                    (hold still first, then drag: picking up an overview card)
+    sudo tools/touch.py right holddrag 0.05 0.72 0.3 0.75 0.75 0.55 [ms] [hold-ms]
+                                   (one finger down still at x0 y0 while another moves
+                                    x1 y1 -> x2 y2: laptop mode's held left button
+                                    plus a second finger moving on the touchpad)
     sudo tools/touch.py left taps 0.1,0.9 0.2,0.9 ...      (several taps in a row)
     sudo tools/touch.py left dtap 0.5 0.08                  (a quick double tap)
     sudo tools/touch.py right tapdrag 0.5 0.3 0.7 0.3 [ms] [gap-ms]
@@ -115,6 +119,30 @@ class Recording:
         self.ev(EV_KEY, BTN_TOUCH, 0)
         self.syn(dt_ms)
 
+    def slot(self, slot):
+        self.ev(EV_ABS, ABS_MT_SLOT, slot)
+
+    def down_slot(self, slot, x, y, dt_ms=8, first=False):
+        self.tracking += 1
+        self.slot(slot)
+        self.ev(EV_ABS, ABS_MT_TRACKING_ID, self.tracking)
+        self.pos(x, y)
+        if first:
+            self.ev(EV_KEY, BTN_TOUCH, 1)
+        self.syn(dt_ms)
+
+    def move_slot(self, slot, x, y, dt_ms=8):
+        self.slot(slot)
+        self.pos(x, y)
+        self.syn(dt_ms)
+
+    def up_slot(self, slot, dt_ms=8, last=False):
+        self.slot(slot)
+        self.ev(EV_ABS, ABS_MT_TRACKING_ID, -1)
+        if last:
+            self.ev(EV_KEY, BTN_TOUCH, 0)
+        self.syn(dt_ms)
+
     def text(self):
         return "\n".join(self.lines) + "\n"
 
@@ -161,6 +189,28 @@ def plan(rec, action, args):
             rec.move(x0 + (x1 - x0) * k, y0 + (y1 - y0) * k, 12)
         rec.t += end_hold / 1000.0
         rec.up(150)
+    elif action == "holddrag":
+        x0, y0, x1, y1, x2, y2 = f[:6]
+        ms = f[6] if len(f) > 6 else 400
+        hold = f[7] if len(f) > 7 else 80
+        end_hold = f[8] if len(f) > 8 else 0
+        steps = max(4, int(ms / 12))
+        # Slot 0 is the stationary holding finger (laptop mode's dedicated
+        # left mouse button). Slot 1 joins after hold ms and moves. Lift the
+        # moving finger first, then the holder: BTN_TOUCH stays down until
+        # the last tracking id is gone.
+        rec.down_slot(0, x0, y0, max(hold, 12), first=True)
+        rec.down_slot(1, x1, y1, 12)
+        for i in range(1, steps + 1):
+            k = i / steps
+            rec.move_slot(1, x1 + (x2 - x1) * k, y1 + (y2 - y1) * k, 12)
+        # A drag object may need a moment over its target before the lift:
+        # GTK starts the drag only after its threshold and the target's
+        # highlight/drop handler are asynchronous. A real finger can pause;
+        # let the scenario do the same without changing the up ordering.
+        rec.t += end_hold / 1000.0
+        rec.up_slot(1, 40)
+        rec.up_slot(0, 150, last=True)
     elif action == "dtap":
         # A double tap: 50 ms down, 120 ms up, 50 ms down.
         rec.down(f[0], f[1], 50)
@@ -234,7 +284,7 @@ def cross(argv):
         raise SystemExit(cross.__doc__)
     clones = [clone_device(first), clone_device(second)]
     try:
-        time.sleep(1.0)
+        time.sleep(3.0)
         events = []  # (time, node, line)
         recs = []
         for (_clone, node, mx, my, _), (x0, y0, x1, y1) in (
@@ -273,7 +323,7 @@ def cross(argv):
         finally:
             for d in devs.values():
                 d.close()
-        time.sleep(0.3)
+        time.sleep(1.0)
     finally:
         for clone, _node, _x, _y, desc in clones:
             clone.terminate()
@@ -305,9 +355,11 @@ def main():
         if not m:
             raise SystemExit("evemu-device said: %r" % line)
         node = m.group(1)
-        time.sleep(1.0)  # udev + libinput pick the new device up
+        time.sleep(3.0)  # udev + libinput pick the new device up
         play(node, rec.lines)
-        time.sleep(0.3)
+        # Keep the clone alive until the compositor has had time to consume
+        # the final events; removing it too early can swallow the last lift.
+        time.sleep(1.0)
     finally:
         clone.terminate()
         clone.wait()

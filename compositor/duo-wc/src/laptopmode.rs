@@ -51,6 +51,7 @@ use tracing::{debug, info, warn};
 
 use crate::fx::{premul, RoundedBox, ACCENT};
 use crate::laptop::{self, AutoStep, Board, Ev, Kind, Layout, Menu, Mods, Origin};
+use crate::pointer::{BTN_LEFT, BTN_RIGHT};
 use crate::render::Element;
 use crate::state::{window_data, DuoWc, Placement};
 use crate::trackpad::{Out, Pad};
@@ -143,6 +144,7 @@ impl Laptop {
         // The finger's own travel: the speed decides the gain (crate::laptop::accel).
         pad.gain = 1.0;
         pad.drag_lock = drag_lock;
+        pad.simple = true;
         Laptop {
             config,
             on: None,
@@ -215,6 +217,12 @@ impl DuoWc {
     /// Whether a touch going down on `output` is the keyboard panel's.
     pub fn laptop_takes(&self, output: &str) -> bool {
         self.laptop_shows(output)
+    }
+
+    /// Whether the keyboard panel has live touches: device removal must end
+    /// their keys/buttons even though they never enter `touch_slots`.
+    pub fn laptop_touching(&self, output: &str) -> bool {
+        self.laptop_takes(output) && !self.laptop.touches.is_empty()
     }
 
     /// Both panels' rotations (DSI-1's, DSI-2's), in degrees.
@@ -327,8 +335,7 @@ impl DuoWc {
     /// after `device_state` and `pointer.devices` are updated): the
     /// keyboard panel's rules change — a keyboard one can type on
     /// suspends the virtual deck (the panel is a normal workspace
-    /// again), a pointer presents the `touchpad` deck as `full` while
-    /// it is plugged ([`laptop::effective_deck`]).
+    /// again). A pointer never does: it may be used beside the deck.
     pub fn laptop_input_devices_changed(&mut self) {
         if !self.laptop_on() {
             return;
@@ -348,7 +355,7 @@ impl DuoWc {
         info!(
             pref = self.laptop.config.deck.name(),
             presenting = effective.name(),
-            "laptop deck: the presentation follows the pointer devices"
+            "laptop deck: the presentation is re-laid out"
         );
         // set_laptop_deck's contract: nothing stays down against a
         // layout that is gone.
@@ -689,9 +696,9 @@ impl DuoWc {
         self.laptop_group().map(|g| g.form).unwrap_or_default()
     }
 
-    /// Whether a hardware pointer (a mouse, a trackpad) is plugged: the
-    /// device registry's count — the deck's own [`POINTER_DEVICE`] is no
-    /// device of its and never was a libinput one.
+    /// Whether a hardware pointer (a mouse, a trackpad) is plugged, for
+    /// diagnostics: the deck's own [`POINTER_DEVICE`] is no device of the
+    /// registry and never was a libinput one.
     fn laptop_ext_pointer(&self) -> bool {
         self.pointer_availability() == laptop::Availability::Present
     }
@@ -992,14 +999,22 @@ impl DuoWc {
                         self.laptop.pressed.remove(&index);
                     }
                 }
-                let kind = self.laptop.layout.as_ref().and_then(|l| l.keys.get(index)).map(|k| k.def.kind);
-                match kind {
+                let def = self.laptop.layout.as_ref().and_then(|l| l.keys.get(index)).map(|k| k.def.clone());
+                match def.as_ref().map(|d| d.kind) {
                     Some(Kind::Exit) => {
                         if time.wrapping_sub(down) >= laptop::EXIT_HOLD_MS {
                             let _ = self.set_laptop(false, Origin::Manual);
                             return true;
                         }
                         debug!("the exit key, not held long enough");
+                    }
+                    // The dedicated microphone: the shell owns WowType;
+                    // a tap toggles its real capture path there.
+                    Some(Kind::Voice) => {
+                        crate::ipc::broadcast(
+                            self,
+                            &serde_json::json!({ "event": "laptop_voice", "action": "toggle" }),
+                        );
                     }
                     // The strip's input-method cell: the shell owns
                     // Fcitx5/WowType and toggles WowType's mode.
@@ -1018,11 +1033,30 @@ impl DuoWc {
                         }
                     }
                     Some(Kind::Deck) => {
-                        let deck = match self.laptop.config.deck {
-                            laptop::Deck::Full => laptop::Deck::Touchpad,
-                            laptop::Deck::Touchpad => laptop::Deck::Full,
+                        let deck = match def.as_ref().map(|d| d.id) {
+                            Some("deck_touch") => laptop::Deck::Touchpad,
+                            Some("deck_full") => laptop::Deck::Full,
+                            _ => match self.laptop.config.deck {
+                                laptop::Deck::Full => laptop::Deck::Touchpad,
+                                laptop::Deck::Touchpad => laptop::Deck::Full,
+                            },
                         };
                         self.set_laptop_deck(deck);
+                    }
+                    Some(Kind::ResetMods) => {
+                        let evs = self.laptop.mods.release_all();
+                        for ev in evs {
+                            self.laptop_emit(ev, time);
+                        }
+                        // Caps Lock is a locked seat modifier rather than one
+                        // of the touch keyboard's latched Mods: toggle it off
+                        // too, so the strip's reset really clears modifiers.
+                        if self.laptop_caps() {
+                            self.laptop_emit(Ev::Press(laptop::code::CAPSLOCK), time);
+                            self.laptop_emit(Ev::Release(laptop::code::CAPSLOCK), time);
+                        }
+                        self.events_dirty = true;
+                        self.laptop_redraw();
                     }
                     _ => {
                         self.laptop_key(index, false, time, emitted);
@@ -1104,7 +1138,12 @@ impl DuoWc {
             return 0;
         };
         match def.kind {
-            Kind::Exit | Kind::Menu | Kind::Deck | Kind::Ime => 0,
+            Kind::Exit | Kind::Menu | Kind::Deck | Kind::ResetMods | Kind::Ime | Kind::Voice => 0,
+            Kind::MouseLeft | Kind::MouseRight => {
+                let button = if def.kind == Kind::MouseLeft { BTN_LEFT } else { BTN_RIGHT };
+                self.pointer_button(button, pressed, time);
+                0
+            }
             Kind::Fn => {
                 // Down: held. Up: held while another finger is on it still.
                 self.laptop.fn_held = pressed || self.laptop.pressed.contains_key(&index);
@@ -1123,7 +1162,7 @@ impl DuoWc {
                 self.events_dirty = true;
                 def.code
             }
-            Kind::Char | Kind::Key | Kind::Voice => {
+            Kind::Char | Kind::Key => {
                 let code = if emitted > 0 {
                     emitted
                 } else if pressed && self.laptop.fn_held {
@@ -1327,37 +1366,36 @@ pub fn keyboard_scene(
 /// The keyboard panel's background: the dark deck's near-black tray
 /// (the black-keyboard look — mid-grey letter caps, darker modifiers,
 /// light labels, in Apple's dark keyboard family).
-const BACKGROUND: [f32; 4] = [0.028, 0.032, 0.042, 1.0];
+const BACKGROUND: [f32; 4] = [0.071, 0.078, 0.094, 1.0];
 
 /// White at `alpha`, premultiplied.
 fn white(alpha: f32) -> [f32; 4] {
     [alpha, alpha, alpha, alpha]
 }
 
-/// The dark deck's cap palette (the black-keyboard look: letter caps a
-/// mid grey like iOS's dark #3e3e40–#565658 letter plates, the modifiers
-/// the darker #2c2c2e function shade, the strip's controls accent-tinted,
-/// the voice key a deep green; every edge a darker rim so the caps read
-/// as keys on the near-black tray).
-const CAP_FILL: [f32; 4] = rgb_const(0.263, 0.267, 0.290);
-const CAP_EDGE: [f32; 4] = rgb_const(0.184, 0.188, 0.208);
-const MOD_FILL: [f32; 4] = rgb_const(0.173, 0.173, 0.192);
-const MOD_EDGE: [f32; 4] = rgb_const(0.106, 0.106, 0.125);
-const ACT_FILL: [f32; 4] = premul_const(0.45);
-const ACT_EDGE: [f32; 4] = premul_const(1.0);
-const VOICE_FILL: [f32; 4] = rgb_const(0.153, 0.302, 0.196);
-const VOICE_EDGE: [f32; 4] = rgb_const(0.302, 0.651, 0.373);
-const STRIP_FILL: [f32; 4] = rgb_const(0.122, 0.125, 0.145);
-const STRIP_EDGE: [f32; 4] = rgb_const(0.063, 0.067, 0.078);
-const PAD_FILL: [f32; 4] = rgb_const(0.094, 0.098, 0.114);
-const PAD_TOUCH_FILL: [f32; 4] = rgb_const(0.141, 0.145, 0.165);
+/// The dark deck's V3.1 palette: matte graphite keycaps over a near-black
+/// tray. `*_FILL` is the bottom of the prototype's vertical gradient and
+/// `*_TOP` its top; the rim is the prototype's faint light border, while the
+/// shader adds the small top inner highlight.
+const CAP_FILL: [f32; 4] = rgb_const(0.169, 0.180, 0.216); // #2b2e37
+const CAP_TOP: [f32; 4] = rgb_const(0.204, 0.216, 0.255); // #343741
+const MOD_FILL: [f32; 4] = rgb_const(0.133, 0.145, 0.173); // #22252c
+const MOD_TOP: [f32; 4] = rgb_const(0.157, 0.169, 0.200); // #282b33
+const PRESS_FILL: [f32; 4] = rgb_const(0.259, 0.278, 0.333); // #424755
+const ACTIVE_FILL: [f32; 4] = rgb_const(0.176, 0.200, 0.251); // #2d3340
+const ACTIVE_TOP: [f32; 4] = rgb_const(0.216, 0.243, 0.302); // #373e4d
+const CONTROL_FILL: [f32; 4] = rgb_const(0.114, 0.125, 0.153); // #1d2027
+const CONTROL_TOP: [f32; 4] = rgb_const(0.145, 0.157, 0.188); // #252830
+const VOICE_FILL: [f32; 4] = rgb_const(0.871, 0.325, 0.196); // #de5332
+const VOICE_TOP: [f32; 4] = rgb_const(0.949, 0.427, 0.294); // #f26d4b
+const VOICE_EDGE: [f32; 4] = [0.36, 0.271, 0.243, 0.36];
+const CHIN_FILL: [f32; 4] = rgb_const(0.063, 0.071, 0.086); // #101216
+const PAD_FILL: [f32; 4] = rgb_const(0.102, 0.114, 0.141); // #1a1d24
+const PAD_TOP: [f32; 4] = rgb_const(0.118, 0.129, 0.157); // #1e2128
+const PAD_TOUCH_FILL: [f32; 4] = rgb_const(0.125, 0.141, 0.176); // #20242d
 
 const fn rgb_const(r: f32, g: f32, b: f32) -> [f32; 4] {
     [r, g, b, 1.0]
-}
-
-const fn premul_const(a: f32) -> [f32; 4] {
-    [ACCENT[0] * a, ACCENT[1] * a, ACCENT[2] * a, a]
 }
 
 /// The key caps and the touchpad, front to back (a pressed cap in the
@@ -1374,29 +1412,10 @@ fn key_elements(
         return Vec::new();
     };
     let latched = laptop.mods.latched();
-    let mut out = Vec::with_capacity(layout.keys.len() + 16);
-    if layout.strip.w > 0.0 {
-        out.push(laptop.gfx.rounded(
-            renderer,
-            "lt/strip",
-            RoundedBox {
-                rect: layout.strip,
-                radius: 14.0,
-                fill: STRIP_FILL,
-                edge: STRIP_EDGE,
-                border: 1.0,
-                soft: 0.0,
-                invert: false,
-            },
-            scale,
-        ));
-        out.push(laptop.gfx.rounded(
-            renderer,
-            "lt/strip/shadow",
-            RoundedBox::shadow(layout.strip, 14.0, 5.0, 0.30),
-            scale,
-        ));
-    }
+    let key_edge = white(0.065);
+    let control_edge = white(0.08);
+    let focus = [0.557, 0.667, 0.878, 1.0]; // #8eaae0
+    let mut out = Vec::with_capacity(layout.keys.len() + 24);
     if let Some(menu) = laptop.menu.clone() {
         // The list of layouts, in front of the keys: its entries (the one
         // in force in the accent colour, the configured ones brighter, the
@@ -1419,7 +1438,16 @@ fn key_elements(
             out.push(laptop.gfx.rounded(
                 renderer,
                 &format!("lt/menu/{i}"),
-                RoundedBox { rect: item.cap, radius: 9.0, fill, edge, border: 1.0, soft: 0.0, invert: false },
+                RoundedBox {
+                    rect: item.cap,
+                    radius: 9.0,
+                    fill,
+                    fill_top: None,
+                    edge,
+                    border: 1.0,
+                    soft: 0.0,
+                    invert: false,
+                },
                 scale,
             ));
         }
@@ -1428,8 +1456,9 @@ fn key_elements(
             "lt/menu",
             RoundedBox {
                 rect: menu.rect,
-                radius: 14.0,
-                fill: [0.045, 0.05, 0.065, 1.0],
+                radius: 10.0,
+                fill: [0.086, 0.094, 0.118, 1.0],
+                fill_top: Some([0.106, 0.118, 0.141, 1.0]),
                 edge: premul(ACCENT, 0.6),
                 border: 1.5,
                 soft: 0.0,
@@ -1438,48 +1467,117 @@ fn key_elements(
             scale,
         ));
     }
+    let mut shadows = Vec::new();
     for (i, key) in layout.keys.iter().enumerate() {
         let pressed = laptop.pressed.contains_key(&i);
         let on = match key.def.kind {
             Kind::Mod(kind) => latched.contains(&kind),
             Kind::Key => caps && key.def.code == laptop::code::CAPSLOCK,
             Kind::Fn => laptop.fn_held,
-            Kind::Char | Kind::Exit | Kind::Menu | Kind::Voice | Kind::Deck | Kind::Ime => false,
+            Kind::Deck => {
+                (key.def.id == "deck_touch" && layout.deck == laptop::Deck::Touchpad)
+                    || (key.def.id == "deck_full" && layout.deck == laptop::Deck::Full)
+                    || key.def.id == "touchpad_call"
+            }
+            Kind::Char
+            | Kind::Exit
+            | Kind::Menu
+            | Kind::Voice
+            | Kind::ResetMods
+            | Kind::Ime
+            | Kind::MouseLeft
+            | Kind::MouseRight => false,
         };
-        let (fill, edge, border) = if pressed {
-            // The solid accent carries the shell's light label fine.
-            (premul(ACCENT, 0.85), premul(ACCENT, 1.0), 1.0)
+        let (fill, fill_top, edge, border) = if pressed {
+            (PRESS_FILL, Some(PRESS_FILL), white(0.08), 1.0)
+        } else if on && key.def.kind == Kind::Deck {
+            ([0.09, 0.09, 0.09, 0.09], Some([0.09, 0.09, 0.09, 0.09]), white(0.10), 1.0)
         } else if on {
-            (premul(ACCENT, 0.32), premul(ACCENT, 0.95), 1.5)
+            (ACTIVE_FILL, Some(ACTIVE_TOP), premul(focus, 0.55), 1.2)
+        } else if layout.chin.w > 0.0 && key.cell.y >= layout.chin.y && key.def.kind != Kind::Voice {
+            (CONTROL_FILL, Some(CONTROL_TOP), control_edge, 1.0)
         } else {
             match key.def.kind {
-                // The strip's controls are the accent-tinted "action" keys.
-                Kind::Menu | Kind::Deck | Kind::Ime => (ACT_FILL, ACT_EDGE, 1.0),
-                Kind::Voice => (VOICE_FILL, VOICE_EDGE, 1.0),
-                Kind::Char => (CAP_FILL, CAP_EDGE, 1.0),
-                _ => (MOD_FILL, MOD_EDGE, 1.0),
+                Kind::Menu | Kind::ResetMods | Kind::Ime | Kind::Exit => {
+                    (CONTROL_FILL, Some(CONTROL_TOP), control_edge, 1.0)
+                }
+                Kind::Deck => ([0.0, 0.0, 0.0, 0.02], None, white(0.055), 1.0),
+                Kind::Voice => (VOICE_FILL, Some(VOICE_TOP), VOICE_EDGE, 1.0),
+                Kind::MouseLeft | Kind::MouseRight => (CONTROL_FILL, Some(CONTROL_TOP), control_edge, 1.0),
+                Kind::Char => (CAP_FILL, Some(CAP_TOP), key_edge, 1.0),
+                _ => (MOD_FILL, Some(MOD_TOP), key_edge, 1.0),
+            }
+        };
+        let radius = match key.def.kind {
+            Kind::MouseLeft | Kind::MouseRight => key.cap.h.min(key.cap.w) / 2.0,
+            Kind::Voice => {
+                if layout.deck == laptop::Deck::Full {
+                    13.0
+                } else {
+                    18.0
+                }
+            }
+            Kind::Deck | Kind::ResetMods | Kind::Ime | Kind::Menu | Kind::Exit
+                if key.cell.y < layout.strip.y + layout.strip.h =>
+            {
+                7.0
+            }
+            _ => {
+                let base: f64 = if layout.deck == laptop::Deck::Full { 7.0 } else { 5.0 };
+                if key.cap.h < 45.0 {
+                    (base - 1.0).max(4.0)
+                } else {
+                    base
+                }
             }
         };
         out.push(laptop.gfx.rounded(
             renderer,
             &format!("lt/{i}"),
-            RoundedBox { rect: key.cap, radius: 11.0, fill, edge, border, soft: 0.0, invert: false },
+            RoundedBox { rect: key.cap, radius, fill, fill_top, edge, border, soft: 0.0, invert: false },
+            scale,
+        ));
+        shadows.push(laptop.gfx.rounded(
+            renderer,
+            &format!("lt/{i}/depth"),
+            RoundedBox::shadow(key.cap, radius, 1.6, 0.18),
             scale,
         ));
     }
+    out.extend(shadows);
+
+    if layout.chin.w > 0.0 {
+        out.push(laptop.gfx.rounded(
+            renderer,
+            "lt/chin",
+            RoundedBox {
+                rect: layout.chin,
+                radius: 13.0,
+                fill: CHIN_FILL,
+                fill_top: Some(rgb_const(0.071, 0.078, 0.094)),
+                edge: white(0.055),
+                border: 1.0,
+                soft: 0.0,
+                invert: false,
+            },
+            scale,
+        ));
+    }
+
     if layout.touchpad.w > 0.0 {
-        let (fill, edge) = if pad_touched {
-            (PAD_TOUCH_FILL, premul(ACCENT, 0.55))
+        let (fill, fill_top, edge) = if pad_touched {
+            (PAD_TOUCH_FILL, Some(PAD_TOUCH_FILL), premul(focus, 0.35))
         } else {
-            (PAD_FILL, rgb_const(0.18, 0.185, 0.21))
+            (PAD_FILL, Some(PAD_TOP), white(0.08))
         };
         out.push(laptop.gfx.rounded(
             renderer,
             "lt/pad",
             RoundedBox {
                 rect: layout.touchpad,
-                radius: 20.0,
+                radius: 14.0,
                 fill,
+                fill_top,
                 edge,
                 border: 1.0,
                 soft: 0.0,
@@ -1490,7 +1588,7 @@ fn key_elements(
         out.push(laptop.gfx.rounded(
             renderer,
             "lt/pad/shadow",
-            RoundedBox::shadow(layout.touchpad, 20.0, 6.0, 0.30),
+            RoundedBox::shadow(layout.touchpad, 14.0, 4.0, 0.24),
             scale,
         ));
     }

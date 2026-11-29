@@ -139,17 +139,19 @@ def label_for(key, shift=False, caps=False, altgr=False):
     if altgr and third:
         main, third = third, ""
         size = 0.44
-    elif is_letter(label) and shifted:
-        main = shifted if shift != caps else label
+    elif is_letter(label):
+        # A physical Linux/Mac-like keycap uses the uppercase letter even
+        # though the unshifted keysym it types is lowercase.
+        main = (shifted or label).upper()
         size = 0.46
     elif shifted:
         main, corner = (shifted, label) if shift else (label, shifted)
         size = 0.42
     elif kind == "exit":
-        main, corner = label, "×"
-        size = 0.46
+        main, corner = "×", ""
+        size = 0.38
     elif kind == "voice":
-        # The WowType key (Right Alt): the mic's dot over its own label.
+        # The dedicated WowType microphone key: its state dot over the mic.
         main, corner = label, "●"
         size = 0.30
     else:
@@ -194,6 +196,15 @@ def labels(state):
     shift, caps, altgr = bool(lt.get("shift")), bool(lt.get("caps")), bool(lt.get("altgr"))
     keys = lt["layout"].get("keys") or []
     out = [label_for(k, shift, caps, altgr) for k in keys]
+    # The two profile pills are not a toggle pair visually: the current one
+    # is active, the other inactive.
+    deck = lt.get("deck")
+    for label in out:
+        if label.key_id in ("deck_touch", "deck_full"):
+            active = (label.key_id == "deck_touch" and deck == "touchpad") or (
+                label.key_id == "deck_full" and deck == "full"
+            )
+            label.kind = "deck-active" if active else "deck-inactive"
     # A key two rows tall (an ISO board's Enter) keeps a one-row key's text.
     heights = sorted(k.get("h", 0) for k in keys)
     row = heights[len(heights) // 2] if heights else 0
@@ -240,13 +251,14 @@ def menu_labels(state):
 
 
 def strip_labels(state, im="", voice=""):
-    """[Label] for the input-deck toolbar above the board: the input method
-    in force on the `ime` cap duo-wc hit-tests (a tap switches WowType's
-    mode; the `menu` and `deck` caps — the layout in force with several
-    layouts, `Pad`/`Full` — carry their own labels), and between the deck
-    switch and the exit key the voice input's dot: dim while WowType stands
-    ready, red while it records, amber when the voice path is broken (the
-    `ime` cell names why)."""
+    """[Label] for the V3 utility strip's WowType language pill.
+
+    The profile/reset/menu/exit pills are ordinary key-cap labels emitted
+    by `labels()`. This function only puts the real WowType mode text on
+    the one cap duo-wc hit-tests as `ime`. `voice` remains in the signature
+    for the shell's existing call path, but no separate strip dot is drawn
+    in V3: the dedicated microphone owns voice state.
+    """
     lt = summary(state)
     layout = lt.get("layout") if lt else None
     if not isinstance(layout, dict):
@@ -254,42 +266,28 @@ def strip_labels(state, im="", voice=""):
     strip = layout.get("strip") or []
     if len(strip) != 4:
         return []
-    sx, sy, _sw, sh = strip
     keys = layout.get("keys") or []
-    rects = {
-        k.get("kind"): (k.get("x", 0), k.get("y", sy), k.get("w", 0), k.get("h", sh)) for k in keys
-    }
-    exit_x = rects.get("exit", (sx + strip[2],))[0]
-    deck_x = rects.get("deck", (exit_x - 76,))[0]
-    out = []
-    ime = rects.get("ime")
-    if ime:
-        # The IME text goes on the cap duo-wc hit-tests as the IME button.
-        out.append(
-            Label("strip:im", ime[0], ime[1], ime[2], ime[3], im or "IME", "", "strip-im", 0.36)
+    ime_key = next((k for k in keys if k.get("kind") == "ime"), None)
+    if not ime_key:
+        return []
+    text = im or "WowType"
+    if text.startswith("WowType 拼音·"):
+        text = "WowType · " + text.split("·", 1)[1]
+    elif text == "WowType 拼音":
+        text = "WowType"
+    return [
+        Label(
+            "strip:im",
+            ime_key.get("x", 0),
+            ime_key.get("y", strip[1]),
+            ime_key.get("w", 0),
+            ime_key.get("h", strip[3]),
+            text,
+            "",
+            "strip-im",
+            0.32,
         )
-    elif im:
-        room = deck_x - sx
-        if room > 40:
-            out.append(Label("strip:im", sx, sy, room, sh, im, "", "strip-im", 0.36))
-    if voice in ("ready", "listening", "error"):
-        out.append(
-            Label(
-                "strip:voice",
-                deck_x + rects.get("deck", (0, 0, 0))[2],
-                sy,
-                max(0, exit_x - deck_x - rects.get("deck", (0, 0, 0))[2]),
-                sh,
-                "●",
-                "",
-                {
-                    "listening": "voice-live",
-                    "error": "voice-error",
-                }.get(voice, "voice-ready"),
-                0.44,
-            )
-        )
-    return out
+    ]
 
 
 def signature(state):

@@ -101,15 +101,20 @@ def mic_affordance(osk_here, deck, voice_state, helper_ok, im="wowtype"):
     return True, True, voice_state == "listening"
 
 
-def mic_releases(on, deck, locked):
+def mic_releases(on, deck, locked, owner="osk"):
     """Whether the held helper key (duo-vk-mic's Alt_R) lets go.
 
-    The hold only ever comes from an OSK surface — the deck's dictation
-    is its real Alt_R key — so it ends when the watcher stops (`on`
-    False: the OSK hid), and also when the input deck or the lock screen
-    replaces that OSK: `on` keeps watching for the deck's strip there,
-    but the hold is over."""
-    return (not on) or deck or locked
+    `owner` is which surface started the hold. An OSK hold ends when the
+    input deck replaces that typing surface; the laptop deck's own voice
+    button uses the same helper in V3.1, so a deck-owned hold must survive
+    `deck=True` and ends only when the deck/watcher goes away or the screen
+    locks. Anything unknown fails safe: it releases on the same transitions
+    as an OSK hold."""
+    if not on or locked:
+        return True
+    if owner == "deck":
+        return not deck
+    return deck
 
 
 def mic_presses(im):
