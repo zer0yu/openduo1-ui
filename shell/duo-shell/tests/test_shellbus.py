@@ -33,17 +33,50 @@ class TestDecide(unittest.TestCase):
             self.assertIsNone(action)
             self.assertEqual(error[0], "org.freedesktop.DBus.Error.InvalidArgs")
 
+    def test_root_opens_a_validated_desktop_surface(self):
+        self.assertEqual(
+            shellbus.decide("OpenDesktopSurface", ("DSI-2", "launcher"), 0, OUTPUTS),
+            ("desktop", ("DSI-2", "launcher"), None),
+        )
+        action, _payload, error = shellbus.decide(
+            "OpenDesktopSurface", ("DSI-2", "quickmenu"), 0, OUTPUTS
+        )
+        self.assertIsNone(action)
+        self.assertEqual(error[0], "org.freedesktop.DBus.Error.InvalidArgs")
+        self.assertEqual(
+            shellbus.decide("CloseDesktopSurfaces", (), 0, OUTPUTS),
+            ("close_desktop", None, None),
+        )
+        self.assertEqual(
+            shellbus.decide("SetDockEdge", ("left",), 0, OUTPUTS), ("dock_edge", "left", None)
+        )
+        action, _payload, error = shellbus.decide("SetDockEdge", ("right",), 0, OUTPUTS)
+        self.assertIsNone(action)
+        self.assertEqual(error[0], "org.freedesktop.DBus.Error.InvalidArgs")
+
     def test_unknown_method(self):
         action, _o, error = shellbus.decide("Reboot", (), 0, OUTPUTS)
         self.assertIsNone(action)
         self.assertEqual(error[0], "org.freedesktop.DBus.Error.UnknownMethod")
 
     def test_introspection_matches(self):
-        from gi.repository import Gio
+        try:
+            from gi.repository import Gio
+        except ImportError:
+            self.skipTest("PyGObject is unavailable on this host")
 
         iface = Gio.DBusNodeInfo.new_for_xml(shellbus.XML).interfaces[0]
         self.assertEqual(iface.name, shellbus.IFACE)
-        self.assertEqual(sorted(m.name for m in iface.methods), ["CloseQuickMenu", "OpenQuickMenu"])
+        self.assertEqual(
+            sorted(m.name for m in iface.methods),
+            [
+                "CloseDesktopSurfaces",
+                "CloseQuickMenu",
+                "OpenDesktopSurface",
+                "OpenQuickMenu",
+                "SetDockEdge",
+            ],
+        )
 
 
 if __name__ == "__main__":

@@ -1,3 +1,4 @@
+import json
 import os
 import sys
 import tempfile
@@ -93,9 +94,42 @@ class Pinned(unittest.TestCase):
             dm.save_pinned(path, [])
             self.assertEqual(dm.load_pinned(path, available), [])
 
+    def test_pin_save_preserves_the_visibility_mode(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "dock.json")
+            with open(path, "w") as f:
+                json.dump({"pinned": [], "visibility": "hidden"}, f)
+            dm.save_pinned(path, ["foot.desktop"])
+            self.assertEqual(dm.load_visibility(path), "hidden")
+            self.assertEqual(dm.load_visibility(os.path.join(d, "missing")), "auto")
+            dm.save_visibility(path, "always")
+            self.assertEqual(dm.load_visibility(path), "always")
+            self.assertEqual(dm.load_pinned(path, {"foot.desktop"}), ["foot.desktop"])
 
-if __name__ == "__main__":
-    unittest.main()
+
+class SelectedDeskTest(unittest.TestCase):
+    def test_laptop_desk_is_the_selected_output(self):
+        st = {
+            "laptop": {"on": True, "desk": "DSI-2", "keys": "DSI-1"},
+            "outputs": [
+                {"name": "DSI-1", "x": 0, "y": 0},
+                {"name": "DSI-2", "x": 0, "y": 758},
+            ],
+        }
+        self.assertEqual(dm.selected_desk(st, ["DSI-1", "DSI-2"]), "DSI-2")
+
+    def test_external_desks_use_layout_order(self):
+        st = {
+            "displays": {"connected": [{"output": "HDMI-A-1", "use": "desktop"}]},
+            "outputs": [
+                {"name": "HDMI-A-1", "x": 538, "y": 0},
+                {"name": "DP-1", "x": 0, "y": 0},
+            ],
+        }
+        self.assertEqual(dm.selected_desk(st, ["HDMI-A-1", "DP-1"]), "DP-1")
+
+    def test_no_desk_selects_none(self):
+        self.assertIsNone(dm.selected_desk({}, ["DSI-1", "DSI-2"]))
 
 
 class DesktopTaskbarTest(unittest.TestCase):
@@ -142,6 +176,22 @@ class DesktopTaskbarTest(unittest.TestCase):
         self.assertEqual(dm.wanted(off, "DSI-2"), "home")
         self.assertEqual(len(dm.windows_on(windows, "DSI-1", off)), 2)
 
+    def test_a_physical_keyboard_migrates_the_single_desktop_dock(self):
+        laptop = {
+            "on": True,
+            "desk": "DSI-2",
+            "keys": "DSI-1",
+            "keyboard": "present",
+            "deck_suspended": True,
+        }
+        st = {"pose": "dual", "lit": ["DSI-1", "DSI-2"], "laptop": laptop}
+        self.assertEqual(dm.wanted(st, "DSI-1"), "taskbar")
+        self.assertEqual(dm.selected_desk(st, ["DSI-1", "DSI-2"]), "DSI-1")
+        pointer_only = dict(laptop, keyboard="absent", deck_suspended=False, pointer="present")
+        st = dict(st, laptop=pointer_only)
+        self.assertIsNone(dm.wanted(st, "DSI-1"))
+        self.assertEqual(dm.selected_desk(st, ["DSI-1", "DSI-2"]), "DSI-2")
+
     def test_a_suspended_deck_leaves_its_panel_a_workspace(self):
         # A hardware keyboard is plugged: the keys panel is a normal
         # workspace — its dock policy is the panel's own again.
@@ -149,7 +199,7 @@ class DesktopTaskbarTest(unittest.TestCase):
         st = {"pose": "dual", "lit": ["DSI-1", "DSI-2"], "laptop": laptop, "home": ["DSI-2"]}
         self.assertFalse(dm.is_laptop_keys(st, "DSI-2"))
         self.assertTrue(dm.is_desk(st, "DSI-1"))
-        self.assertEqual(dm.wanted(st, "DSI-2"), "home")
+        self.assertEqual(dm.wanted(st, "DSI-2"), "taskbar")
         self.assertTrue(dm.may_peek(st, "DSI-2"))
 
 
@@ -202,6 +252,11 @@ class StackedDockTest(unittest.TestCase):
     def test_upper_panel_has_no_dock(self):
         self.assertIsNone(dm.wanted(self._state(), "DSI-2"))
 
+    def test_laptop_desk_wins_over_the_upper_panel_dedup(self):
+        st = self._state()
+        st["laptop"] = {"on": True, "desk": "DSI-2", "keys": "DSI-1"}
+        self.assertEqual(dm.wanted(st, "DSI-2"), "taskbar")
+
     def test_side_by_side_keeps_both(self):
         st = self._state()
         st["outputs"] = [
@@ -210,3 +265,7 @@ class StackedDockTest(unittest.TestCase):
         ]
         self.assertEqual(dm.wanted(st, "DSI-1"), "home")
         self.assertEqual(dm.wanted(st, "DSI-2"), "home")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,231 @@
+#!/usr/bin/python3 -sE
+"""duo-atrium-blur: the Dock's trusted ext-background-effect helper.
+
+Started by duo-shell with WAYLAND_SOCKET from the trust factory. It owns one
+small transparent layer surface below the Dock and keeps its blur region in
+the G3 capsule's shape. JSON lines on stdin:
+
+  {"output":"DSI-2","width":200,"height":53,"margin":16,"rects":"x,y,w,h;...","visible":true}
+
+The helper is deliberately dumb: the shell owns the geometry; this process
+only translates it into Wayland objects. EOF exits. Without a trusted
+connection or the compositor's blur capability it exits quietly and the Dock
+keeps its stable Frosted material.
+"""
+
+import json
+import mmap
+import os
+import select
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+
+from duoshell import atriumblur, trust  # noqa: E402
+
+trust.make_undumpable()
+
+from protocols.ext_background_effect_v1 import ExtBackgroundEffectManagerV1  # noqa: E402
+from protocols.wayland import WlCompositor, WlOutput, WlShm  # noqa: E402
+from protocols.wlr_layer_shell_unstable_v1 import ZwlrLayerShellV1  # noqa: E402
+from pywayland.client import Display  # noqa: E402
+
+NAMESPACE = "duo-atrium-dock-blur"
+TOP_LAYER = 2
+ANCHOR_BOTTOM = 2
+ANCHOR_LEFT = 4
+
+
+class BlurHelper:
+    def __init__(self):
+        self.display = Display()
+        self.display.connect()
+        self.compositor = None
+        self.shm = None
+        self.layers = None
+        self.effects = None
+        self.outputs = {}
+        self.want = None
+        self.surface = None
+        self.layer_surface = None
+        self.effect = None
+        self.output = None
+        self.buffer_key = None
+        self.configured = False
+        self.reported_region_state = None
+        self.stdin_buffer = b""
+        registry = self.display.get_registry()
+        registry.dispatcher["global"] = self._global
+        self.display.roundtrip()
+        self.display.roundtrip()
+        if not all((self.compositor, self.shm, self.layers, self.effects)):
+            raise SystemExit(0)
+
+    def _global(self, registry, name, interface, version):
+        if interface == "wl_compositor":
+            self.compositor = registry.bind(name, WlCompositor, min(version, 4))
+        elif interface == "wl_shm":
+            self.shm = registry.bind(name, WlShm, 1)
+        elif interface == "zwlr_layer_shell_v1":
+            self.layers = registry.bind(name, ZwlrLayerShellV1, min(version, 4))
+        elif interface == "ext_background_effect_manager_v1":
+            self.effects = registry.bind(name, ExtBackgroundEffectManagerV1, 1)
+        elif interface == "wl_output":
+            output = registry.bind(name, WlOutput, min(version, 4))
+            self.outputs[name] = {"output": output, "name": None}
+            output.dispatcher["name"] = lambda _o, value, key=name: self.outputs[key].__setitem__(
+                "name", value
+            )
+
+    def command(self, text):
+        try:
+            data = json.loads(text)
+        except (TypeError, ValueError):
+            return
+        self.want = {
+            "output": str(data.get("output") or ""),
+            "width": max(1, min(4096, int(data.get("width") or 1))),
+            "height": max(1, min(512, int(data.get("height") or 1))),
+            "margin": max(0, min(512, int(data.get("margin") or 0))),
+            "rects": atriumblur.unpack_rects(str(data.get("rects") or "")),
+            "visible": bool(data.get("visible")),
+            "edge": "left" if data.get("edge") == "left" else "bottom",
+        }
+        self.apply()
+
+    def output_for(self):
+        if self.want is None:
+            return None
+        for item in self.outputs.values():
+            if item["name"] == self.want["output"]:
+                return item["output"]
+        return None
+
+    def apply(self):
+        output = self.output_for()
+        if output is None:
+            self._destroy_surface()
+            return
+        if self.surface is None or output != self.output:
+            self._destroy_surface()
+            self.output = output
+            self._create_surface(output)
+        if self.surface is None:
+            return
+        if not self.configured:
+            # Layer Shell's first answer is the configure serial; committing
+            # content before its ack is a protocol error.
+            self.display.flush()
+            return
+        w, h = self.want["width"], self.want["height"]
+        self.layer_surface.set_size(w, h)
+        self.layer_surface.set_anchor(ANCHOR_LEFT if self.want["edge"] == "left" else ANCHOR_BOTTOM)
+        if self.want["edge"] == "left":
+            self.layer_surface.set_margin(0, 0, 0, self.want["margin"])
+        else:
+            self.layer_surface.set_margin(0, 0, self.want["margin"], 0)
+        self._attach(w, h)
+        self._set_region()
+        self.surface.commit()
+        self.display.flush()
+
+    def _create_surface(self, output):
+        self.surface = self.compositor.create_surface()
+        empty = self.compositor.create_region()
+        self.surface.set_input_region(empty)
+        empty.destroy()
+        self.layer_surface = self.layers.get_layer_surface(
+            self.surface, output, TOP_LAYER, NAMESPACE
+        )
+        self.layer_surface.set_anchor(ANCHOR_LEFT if self.want["edge"] == "left" else ANCHOR_BOTTOM)
+        self.layer_surface.set_exclusive_zone(0)
+        self.layer_surface.set_keyboard_interactivity(0)
+        self.layer_surface.set_size(self.want["width"], self.want["height"])
+        if self.want["edge"] == "left":
+            self.layer_surface.set_margin(0, 0, 0, self.want["margin"])
+        else:
+            self.layer_surface.set_margin(0, 0, self.want["margin"], 0)
+        self.layer_surface.dispatcher["configure"] = self._configure
+        self.layer_surface.dispatcher["closed"] = lambda _s: self._destroy_surface()
+        self.effect = self.effects.get_background_effect(self.surface)
+        self.surface.commit()
+        self.display.flush()
+
+    def _configure(self, layer_surface, serial, _width, _height):
+        layer_surface.ack_configure(serial)
+        if not self.configured:
+            self.configured = True
+            if self.want is not None:
+                self.apply()
+
+    def _destroy_surface(self):
+        if self.layer_surface is not None:
+            self.layer_surface.destroy()
+        if self.effect is not None:
+            self.effect.destroy()
+        if self.surface is not None:
+            self.surface.destroy()
+        self.surface = self.layer_surface = self.effect = self.output = None
+        self.buffer_key = None
+        self.configured = False
+        self.display.flush()
+
+    def _attach(self, width, height):
+        key = (width, height)
+        if self.buffer_key == key:
+            return
+        stride = width * 4
+        size = stride * height
+        fd = os.memfd_create("atrium-blur", os.MFD_CLOEXEC)
+        os.ftruncate(fd, size)
+        data = mmap.mmap(fd, size)
+        pool = self.shm.create_pool(fd, size)
+        buf = pool.create_buffer(0, width, height, stride, WlShm.format.argb8888.value)
+        pool.destroy()
+        os.close(fd)
+        buf.dispatcher["release"] = lambda b, d=data: self._release_buffer(b, d)
+        self.surface.attach(buf, 0, 0)
+        self.surface.damage_buffer(0, 0, width, height)
+        self.buffer_key = key
+
+    def _release_buffer(self, buf, data):
+        buf.destroy()
+        data.close()
+
+    def _set_region(self):
+        state = (bool(self.want["visible"]), len(self.want["rects"]))
+        if state != self.reported_region_state:
+            print("duo-atrium-blur: region visible=%s rectangles=%d" % state, flush=True)
+            self.reported_region_state = state
+        if not self.want["visible"] or not self.want["rects"]:
+            self.effect.set_blur_region(None)
+            return
+        region = self.compositor.create_region()
+        for x, y, w, h in self.want["rects"][:512]:
+            region.add(x, y, w, h)
+        self.effect.set_blur_region(region)
+        region.destroy()
+
+    def run(self):
+        fd = self.display.get_fd()
+        stdin_fd = sys.stdin.fileno()
+        while True:
+            self.display.dispatch(block=False)
+            self.display.flush()
+            readable, _, _ = select.select([fd, stdin_fd], [], [])
+            if fd in readable and self.display.dispatch(block=True) < 0:
+                break
+            if stdin_fd in readable:
+                data = os.read(stdin_fd, 65536)
+                if not data:
+                    break
+                self.stdin_buffer += data
+                while b"\n" in self.stdin_buffer:
+                    line, self.stdin_buffer = self.stdin_buffer.split(b"\n", 1)
+                    self.command(line)
+        self._destroy_surface()
+        os._exit(0)
+
+
+if __name__ == "__main__":
+    BlurHelper().run()

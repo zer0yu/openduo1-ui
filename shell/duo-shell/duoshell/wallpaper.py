@@ -261,6 +261,37 @@ def decode(path, max_side=4096):
         return None
 
 
+def average_luminance(pixbuf, side=24):
+    """Mean relative luminance of a wallpaper pixbuf, 0 black .. 1 white.
+
+    The Dock uses this only for contrast hysteresis; a tiny bilinear sample
+    keeps the expensive decode thread's cost negligible.
+    """
+    if pixbuf is None:
+        return None
+    import gi
+
+    gi.require_version("GdkPixbuf", "2.0")
+    from gi.repository import GdkPixbuf
+
+    try:
+        small = pixbuf.scale_simple(side, side, GdkPixbuf.InterpType.BILINEAR)
+        n_ch = small.get_n_channels()
+        stride = small.get_rowstride()
+        pixels = small.get_pixels()
+        total = 0.0
+        count = 0
+        for y in range(side):
+            row = pixels[y * stride : y * stride + side * n_ch]
+            for x in range(side):
+                r, g, b = row[x * n_ch : x * n_ch + 3]
+                total += (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255.0
+                count += 1
+        return total / count if count else None
+    except Exception:
+        return None
+
+
 def pixbuf_to_bgrx(pixbuf):
     """(width, height, bytes) of a pixbuf as cairo's FORMAT_RGB24 / ARGB32 with
     alpha 255 (little endian: B, G, R, A), without a per-pixel loop."""

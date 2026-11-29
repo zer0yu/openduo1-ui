@@ -19,7 +19,10 @@ policy the name is never had: the remote is simply not there.
 `decide` is pure (tests/test_shellbus.py).
 """
 
-from gi.repository import Gio, GLib
+try:
+    from gi.repository import Gio, GLib
+except ImportError:  # pure decision tests run without GTK
+    Gio = GLib = None
 
 NAME = "org.duo2os.Shell"
 PATH = "/org/duo2os/Shell"
@@ -30,6 +33,14 @@ XML = """<node>
       <arg type="s" name="output" direction="in"/>
     </method>
     <method name="CloseQuickMenu"/>
+    <method name="OpenDesktopSurface">
+      <arg type="s" name="output" direction="in"/>
+      <arg type="s" name="kind" direction="in"/>
+    </method>
+    <method name="CloseDesktopSurfaces"/>
+    <method name="SetDockEdge">
+      <arg type="s" name="edge" direction="in"/>
+    </method>
   </interface>
 </node>"""
 
@@ -58,6 +69,35 @@ def decide(method, args, uid, outputs):
         return "open", output, None
     if method == "CloseQuickMenu":
         return "close", None, None
+    if method == "OpenDesktopSurface":
+        output, kind = (list(args) + ["", ""])[:2]
+        if output not in outputs:
+            return (
+                None,
+                None,
+                (
+                    "org.freedesktop.DBus.Error.InvalidArgs",
+                    "no output %r (outputs: %s)" % (output, ", ".join(sorted(outputs)) or "none"),
+                ),
+            )
+        if kind not in ("launcher", "control_center", "calendar"):
+            return (
+                None,
+                None,
+                ("org.freedesktop.DBus.Error.InvalidArgs", "unknown desktop surface %r" % kind),
+            )
+        return "desktop", (output, kind), None
+    if method == "CloseDesktopSurfaces":
+        return "close_desktop", None, None
+    if method == "SetDockEdge":
+        edge = args[0] if args else ""
+        if edge not in ("bottom", "left"):
+            return (
+                None,
+                None,
+                ("org.freedesktop.DBus.Error.InvalidArgs", "unknown dock edge %r" % edge),
+            )
+        return "dock_edge", edge, None
     return None, None, ("org.freedesktop.DBus.Error.UnknownMethod", method)
 
 
@@ -65,9 +105,23 @@ class ShellBus:
     """Owns the name, registers the object; `open_quick(output)`,
     `close_quicks()` and `outputs()` are the shell's."""
 
-    def __init__(self, open_quick, close_quicks, outputs, log):
+    def __init__(
+        self,
+        open_quick,
+        close_quicks,
+        outputs,
+        log,
+        toggle_desktop=None,
+        close_desktop=None,
+        set_dock_edge=None,
+    ):
+        if Gio is None or GLib is None:
+            raise ImportError("PyGObject is required for the system bus remote")
         self.open_quick = open_quick
         self.close_quicks = close_quicks
+        self.toggle_desktop = toggle_desktop
+        self.close_desktop = close_desktop
+        self.set_dock_edge = set_dock_edge
         self.outputs = outputs
         self.log = log
         self.reg = None
@@ -100,9 +154,16 @@ class ShellBus:
                 self.log("%s %s from uid %d refused: %s" % (NAME, method, uid, error[1]))
                 inv.return_dbus_error(*error)
                 return
-            self.log("%s %s%s (uid %d)" % (NAME, method, " " + output if output else "", uid))
+            shown = " ".join(output) if isinstance(output, tuple) else output
+            self.log("%s %s%s (uid %d)" % (NAME, method, " " + shown if shown else "", uid))
             if action == "open":
                 self.open_quick(output)
+            elif action == "desktop" and self.toggle_desktop is not None:
+                self.toggle_desktop(output[0], output[1])
+            elif action == "close_desktop" and self.close_desktop is not None:
+                self.close_desktop()
+            elif action == "dock_edge" and self.set_dock_edge is not None:
+                self.set_dock_edge(output)
             else:
                 self.close_quicks()
             inv.return_value(None)

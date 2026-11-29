@@ -30,6 +30,7 @@ class WallpaperWatch:
         self.generation = 0
         # What the home screens show: (texture, dim, mode), or None.
         self.current = None
+        self.luminance = None
         self.monitors = []
         for directory in (wallpaper.config_dir(), wallpaper.bing_dir()):
             try:
@@ -68,6 +69,11 @@ class WallpaperWatch:
         for home in self.shell.homes.values():
             home.wall.set_layout(panels)
 
+    def _notify_contrast(self):
+        shell = getattr(self, "shell", None)
+        if shell is not None and hasattr(shell, "update_dock_contrast"):
+            shell.update_dock_contrast(self.luminance)
+
     def apply(self, force=False):
         """Show what the config says on every home screen."""
         want = wallpaper.resolve(wallpaper.read_conf())
@@ -94,6 +100,8 @@ class WallpaperWatch:
         gen = self.generation
         if not want["path"]:
             self.current = None
+            self.luminance = 0.20  # the shell's default wallpaper is dark
+            self._notify_contrast()
             for home in homes.values():
                 home.set_wallpaper(None, 0)
             return
@@ -103,17 +111,22 @@ class WallpaperWatch:
         def work():
             # a decode that raises must still reach done(): None = no picture
             pb = or_default(wallpaper.decode)(path)
-            GLib.idle_add(done, pb)
+            lum = wallpaper.average_luminance(pb) if pb is not None else None
+            GLib.idle_add(done, pb, lum)
 
-        def done(pb):
+        def done(pb, lum):
             if gen != self.generation:
                 return False
             log("wallpaper: decoded in %d ms" % ((time.monotonic() - started) * 1000))
             if pb is None:
                 self.current = None
+                self.luminance = None
+                self._notify_contrast()
                 for home in self.shell.homes.values():
                     home.set_wallpaper(None, 0)
                 return False
+            self.luminance = lum
+            self._notify_contrast()
             self.current = (Gdk.Texture.new_for_pixbuf(pb), dim, mode)
             panels = wallpicture.layout()
             for home in self.shell.homes.values():

@@ -25,7 +25,7 @@ cd "$here"
 L=/usr/local/lib/duo-shell
 rm -rf "$L.new"
 install -d "$L.new/duoshell"
-install -m 0755 duo-shell duo-shell-helper duo-lock duo-lock-helper duo-wallpaper-bing duo-clipboard-bridge duo-vk-mic "$L.new/"
+install -m 0755 duo-shell duo-shell-helper duo-lock duo-lock-helper duo-wallpaper-bing duo-clipboard-bridge duo-vk-mic duo-atrium-blur "$L.new/"
 install -m 0644 duoshell/* "$L.new/duoshell/"
 install -d "$L.new/icons/hicolor/symbolic/apps"
 install -m 0644 icons/hicolor/symbolic/apps/*.svg "$L.new/icons/hicolor/symbolic/apps/"

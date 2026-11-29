@@ -51,11 +51,104 @@ def load_pinned(path, available):
 
 def save_pinned(path, pinned):
     os.makedirs(os.path.dirname(path), exist_ok=True)
+    data = {}
+    try:
+        with open(path) as f:
+            old = json.load(f)
+        if isinstance(old, dict):
+            data = old
+    except (OSError, ValueError):
+        pass
+    data["pinned"] = list(pinned)
     tmp = path + ".new"
     with open(tmp, "w") as f:
-        json.dump({"pinned": list(pinned)}, f, indent=2)
+        json.dump(data, f, indent=2)
         f.write("\n")
     os.replace(tmp, path)
+
+
+def load_visibility(path):
+    """The desktop Dock visibility mode saved beside the pins; auto by default."""
+    try:
+        with open(path) as f:
+            data = json.load(f)
+        mode = data.get("visibility")
+        if mode in ("auto", "always", "hidden"):
+            return mode
+    except (OSError, ValueError, AttributeError):
+        pass
+    return "auto"
+
+
+def save_visibility(path, mode):
+    """Persist the desktop Dock visibility mode without dropping the pins."""
+    if mode not in ("auto", "always", "hidden"):
+        mode = "auto"
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    data = {}
+    try:
+        with open(path) as f:
+            old = json.load(f)
+        if isinstance(old, dict):
+            data = old
+    except (OSError, ValueError):
+        pass
+    data["visibility"] = mode
+    tmp = path + ".new"
+    with open(tmp, "w") as f:
+        json.dump(data, f, indent=2)
+        f.write("\n")
+    os.replace(tmp, path)
+
+
+def _load_key(path, key, allowed, default):
+    try:
+        with open(path) as f:
+            data = json.load(f)
+        value = data.get(key)
+        if value in allowed:
+            return value
+    except (OSError, ValueError, AttributeError):
+        pass
+    return default
+
+
+def _save_key(path, key, value, allowed, default):
+    if value not in allowed:
+        value = default
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    data = {}
+    try:
+        with open(path) as f:
+            old = json.load(f)
+        if isinstance(old, dict):
+            data = old
+    except (OSError, ValueError):
+        pass
+    data[key] = value
+    tmp = path + ".new"
+    with open(tmp, "w") as f:
+        json.dump(data, f, indent=2)
+        f.write("\n")
+    os.replace(tmp, path)
+
+
+def load_edge(path):
+    """The desktop Dock edge, bottom unless the owner chose left."""
+    return _load_key(path, "edge", ("bottom", "left"), "bottom")
+
+
+def save_edge(path, edge):
+    _save_key(path, "edge", edge, ("bottom", "left"), "bottom")
+
+
+def load_target(path):
+    """The Dock output target: auto (the default), dsi2, dsi1 or dp1."""
+    return _load_key(path, "target", ("auto", "dsi2", "dsi1", "dp1"), "auto")
+
+
+def save_target(path, target):
+    _save_key(path, "target", target, ("auto", "dsi2", "dsi1", "dp1"), "auto")
 
 
 def toggle_pin(pinned, desktop_id):
@@ -155,11 +248,18 @@ def _mirrors(state, output):
 
 def is_desk(state, output):
     """A desk (windows float there, a taskbar stands): an external display
-    in use as a desk (not one that mirrors the phone), or the desk panel of
-    laptop mode."""
+    in use as a desk (not one that mirrors the phone), or a laptop-mode
+    desktop panel. With a physical keyboard the keys panel is a desktop too;
+    only the deck's virtual-input presentation excludes it."""
     lt = _laptop(state)
-    return (is_external(output) and not _mirrors(state, output)) or (
-        lt is not None and lt.get("desk") == output
+    laptop_desk = lt is not None and lt.get("desk") == output
+    laptop_keys_desktop = (
+        lt is not None
+        and lt.get("keys") == output
+        and (lt.get("keyboard") == "present" or bool(lt.get("deck_suspended")))
+    )
+    return (
+        (is_external(output) and not _mirrors(state, output)) or laptop_desk or laptop_keys_desktop
     )
 
 
@@ -196,10 +296,6 @@ def wanted(state, output):
     state = state or {}
     if output not in (state.get("lit") or []):
         return None
-    if posematrix.role(state, output) == "upper":
-        # Stacked dual landscape (spec 9.3, P3): one Dock, on the lower
-        # panel's outer bottom edge - never duplicated on both panels.
-        return None
     if is_laptop_keys(state, output) or _mirrors(state, output):
         return None  # duo-wc draws its keys there / the phone's panels there
     if output == state.get("osk_output"):
@@ -208,11 +304,48 @@ def wanted(state, output):
         if state.get("locked") or output in (state.get("fullscreen") or []):
             return None
         return "taskbar"
+    if posematrix.role(state, output) == "upper":
+        # Stacked dual landscape (spec 9.3, P3): one Dock, on the lower
+        # panel's outer bottom edge - never duplicated on both panels.
+        return None
     if state.get("overview"):
         return "overview"
     if output in (state.get("home") or []) and not state.get("locked"):
         return "home"
     return None
+
+
+def _layout_positions(state):
+    """Output name -> (x, y) from the cached get_outputs geometry."""
+    outputs = (state or {}).get("outputs")
+    if isinstance(outputs, dict):
+        outputs = outputs.get("outputs")
+    pos = {}
+    for out in outputs or []:
+        if isinstance(out, dict) and out.get("name"):
+            pos[out["name"]] = (out.get("x") or 0, out.get("y") or 0)
+    return pos
+
+
+def selected_desk(state, outputs):
+    """The one output the floating desktop Dock may use.
+
+    Laptop mode's explicit desk wins. Otherwise the first desk in layout
+    order (left to right, then top to bottom) is a deterministic fallback;
+    the caller still applies wanted()'s lit/lock/fullscreen exclusions.
+    """
+    names = [n for n in outputs or [] if n]
+    lt = _laptop(state)
+    if lt is not None:
+        keyboard = lt.get("keyboard") == "present" or bool(lt.get("deck_suspended"))
+        if keyboard and lt.get("keys") in names:
+            return lt.get("keys")
+        if lt.get("desk") in names:
+            return lt.get("desk")
+    pos = _layout_positions(state)
+    desks = [n for n in names if is_desk(state, n)]
+    desks.sort(key=lambda n: (pos.get(n, (0, 0))[0], pos.get(n, (0, 0))[1], n))
+    return desks[0] if desks else None
 
 
 def may_peek(state, output):

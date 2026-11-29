@@ -49,9 +49,11 @@ stage=$(duo2_stage duo-shell)
 duo2_ssh "rm -rf $stage && mkdir -p $stage/duoshell"
 duo2_scp "$here/duo-shell" "$here/duo-shell-helper" "$here/duo-lock" "$here/duo-lock-helper" \
     "$here/duo-wallpaper-bing" "$here/duo-clipboard-bridge" "$here/duo-vk-mic" \
+    "$here/duo-atrium-blur" \
     "$here/systemd/duo-wallpaper-bing.service" "$here/systemd/duo-wallpaper-bing.timer" \
     "$here/90_duo2-os.gschema.override" "$here/portals.conf" "$here/org.duo2os.Shell.conf" \
     "$here/lock/gen-protocols.py" "$here/lock/virtual-keyboard-unstable-v1.xml" \
+    "$here/lock/wlr-layer-shell-unstable-v1.xml" "$here/lock/ext-background-effect-v1.xml" \
     "$DUO2_HOST:$stage/"
 duo2_scp "$here"/duoshell/*.py "$here"/duoshell/*.css "$DUO2_HOST:$stage/duoshell/"
 duo2_ssh "mkdir -p $stage/icons"
@@ -76,7 +78,7 @@ fi
 cd $stage
 sudo rm -rf /usr/local/lib/duo-shell.new
 sudo install -d /usr/local/lib/duo-shell.new/duoshell
-sudo install -m 0755 duo-shell duo-shell-helper duo-lock duo-lock-helper duo-wallpaper-bing duo-clipboard-bridge duo-vk-mic /usr/local/lib/duo-shell.new/
+sudo install -m 0755 duo-shell duo-shell-helper duo-lock duo-lock-helper duo-wallpaper-bing duo-clipboard-bridge duo-vk-mic duo-atrium-blur /usr/local/lib/duo-shell.new/
 sudo install -m 0644 duoshell/* /usr/local/lib/duo-shell.new/duoshell/
 sudo install -d /usr/local/lib/duo-shell.new/icons/hicolor/symbolic/apps
 sudo install -m 0644 icons/*.svg /usr/local/lib/duo-shell.new/icons/hicolor/symbolic/apps/

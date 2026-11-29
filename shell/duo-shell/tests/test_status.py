@@ -14,6 +14,7 @@ class Battery(unittest.TestCase):
         self.assertEqual(status.battery_icon(86, "Discharging"), "battery-level-90-symbolic")
         self.assertEqual(status.battery_icon(4, "Discharging"), "battery-level-0-symbolic")
         self.assertEqual(status.battery_icon(100, "Full"), "battery-level-100-charged-symbolic")
+        self.assertEqual(status.battery_icon(99, "Not charging"), "battery-level-100-charging-symbolic")
         self.assertEqual(status.battery_icon(100, "Discharging"), "battery-level-100-symbolic")
         self.assertEqual(status.battery_icon(None, None), "battery-missing-symbolic")
         self.assertEqual(status.battery_icon(140, "Unknown"), "battery-level-100-symbolic")
@@ -68,6 +69,10 @@ class Wifi(unittest.TestCase):
         self.assertEqual([status.wifi_bars(r) for r in (-40, -60, -70, -80, -95)], [4, 3, 2, 1, 0])
         self.assertIsNone(status.wifi_bars(None))
         self.assertIsNone(status.wifi_from_wpa(self.STATUS, "RSSI=-9999\n")["rssi"])
+
+    def test_wpa_ssid_hex_escapes_decode_as_utf8(self):
+        self.assertEqual(status.decode_ssid("\\xe6\\x97\\xba\\xe5\\xae\\xb6"), "旺家")
+        self.assertEqual(status.decode_ssid("plain"), "plain")
 
 
 if __name__ == "__main__":

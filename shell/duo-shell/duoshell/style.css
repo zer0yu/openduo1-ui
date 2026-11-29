@@ -22,7 +22,7 @@
 
 window.duo-bar, window.duo-quick, window.duo-launcher, window.duo-dock, window.duo-banner,
 window.duo-taskbar, window.duo-deskmenu, window.duo-volume, window.duo-android-start, window.duo-home, window.duo-confirm, window.duo-overview-labels, window.duo-sim-pin,
-window.duo-ambient, popover.duo-menu {
+window.duo-atrium-dock, window.duo-ambient, popover.duo-menu {
   font-family: "Cantarell", "Noto Sans", sans-serif;
   color: @sd_text;
 }
@@ -664,6 +664,135 @@ window.duo-dock.home {
   font-weight: 600;
   background-color: @sd_accent;
   color: #ffffff;
+}
+
+
+/* -- the floating desktop dock (Atrium-derived, one selected desk output) ---------------- */
+
+window.duo-atrium-sensor {
+  background: none;
+  background-color: transparent;
+}
+
+window.duo-atrium-dock {
+  background: none;
+  background-color: transparent;
+  color: #f1f2f5;
+}
+
+window.duo-atrium-dock.light {
+  color: #1f2228;
+}
+
+.duo-atrium-dock .dock-row {
+  padding: 0 12px;
+}
+
+.duo-atrium-dock button.task,
+.duo-atrium-dock button.dock-overflow,
+.duo-atrium-dock button.dock-launcher,
+.duo-atrium-dock button.dock-tray {
+  background-image: none;
+  background: none;
+  border: none;
+  box-shadow: none;
+  padding: 0;
+  color: inherit;
+}
+
+.duo-atrium-dock .plate {
+  border-radius: 16px;
+  transition: background-color 150ms ease-out;
+}
+
+.duo-atrium-dock button:hover .plate {
+  background-color: rgba(255, 255, 255, 0.10);
+}
+
+.duo-atrium-dock.light button:hover .plate {
+  background-color: rgba(20, 22, 28, 0.08);
+}
+
+.duo-atrium-dock button.front .plate {
+  background-color: rgba(255, 255, 255, 0.16);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.10);
+}
+
+.duo-atrium-dock.light button.front .plate {
+  background-color: rgba(20, 22, 28, 0.14);
+  box-shadow: inset 0 0 0 1px rgba(20, 22, 28, 0.10);
+}
+
+.duo-atrium-dock button:active .plate {
+  background-color: rgba(255, 255, 255, 0.18);
+}
+
+.duo-atrium-dock .dot {
+  min-width: 10px;
+  min-height: 3px;
+  border-radius: 2px;
+  background-color: @sd_accent_bright;
+}
+
+.duo-atrium-dock .overflow-count {
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.duo-atrium-dock .dock-separator {
+  min-width: 1px;
+  margin-top: 13px;
+  margin-bottom: 13px;
+  background-color: rgba(255, 255, 255, 0.16);
+}
+
+.duo-atrium-dock.light .dock-separator {
+  background-color: rgba(20, 22, 28, 0.14);
+}
+
+.duo-atrium-dock button.dock-tray {
+  margin-left: 2px;
+}
+
+.duo-atrium-dock .clock {
+  font-size: 10px;
+  line-height: 1.0;
+  font-weight: 700;
+}
+
+.duo-atrium-dock .date {
+  font-size: 8px;
+  line-height: 1.1;
+  opacity: 0.72;
+}
+
+.duo-atrium-dock .toast {
+  margin-top: 2px;
+  padding: 4px 10px;
+  border-radius: 9px;
+  font-size: 11px;
+  font-weight: 600;
+  background-color: rgba(24, 27, 34, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 8px 24px rgba(0, 0, 0, 0.42);
+  color: #f3f5f8;
+}
+
+/* Dock/tooltips are transient HUDs: keep them on the prototype's dark glass
+   even when wallpaper luminance puts the Dock itself into its bright variant. */
+tooltip,
+tooltip.background {
+  padding: 4px 9px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  background-color: rgba(24, 27, 34, 0.88);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 8px 24px rgba(0, 0, 0, 0.36);
+  color: #f3f5f8;
+  font-size: 11px;
+}
+
+tooltip * {
+  color: #f3f5f8;
 }
 
 /* -- the overview's card labels (see-through over duo-wc's overview) ---------------------------- */
@@ -1309,4 +1438,187 @@ window.duo-hubtabs {
 .hubtabs-box button.hubtab.on {
   background: alpha(@sd_accent, 0.35);
   color: @sd_accent_bright;
+}
+
+/* -- laptop-mode desktop popovers ------------------------------------------------------------- */
+
+window.desktop-backdrop {
+  background: none;
+  background-color: rgba(0, 0, 0, 0.01);
+}
+
+window.desktop-popover {
+  background: none;
+  background-color: transparent;
+  color: #f1f2f5;
+}
+
+.desktop-popover .popover-content {
+  padding: 12px;
+  border-radius: 20px;
+  background-color: rgba(24, 27, 33, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.34);
+}
+
+.desktop-popover .surface-title {
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.desktop-popover .launcher-app {
+  border-radius: 12px;
+  padding: 6px 2px;
+  background: none;
+  border: none;
+  box-shadow: none;
+}
+
+.desktop-popover .launcher-app:hover {
+  background-color: rgba(255, 255, 255, 0.10);
+}
+
+.desktop-popover .app-name {
+  font-size: 10px;
+}
+
+
+.desktop-popover .launcher-content > .search-entry, .desktop-popover .launcher-content search {
+  min-height: 32px;
+}
+
+.desktop-popover .launcher-footer {
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.10);
+}
+
+.desktop-popover .launcher-footer-button, .desktop-popover .cc-footer-button {
+  min-height: 24px;
+  padding: 3px 9px;
+  border-radius: 8px;
+  font-size: 10.5px;
+  background-color: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.desktop-popover .launcher-exit {
+  color: #f6c77c;
+  border-color: rgba(240, 178, 84, 0.45);
+}
+
+.desktop-popover .cc-module {
+  min-height: 48px;
+  border-radius: 12px;
+  background-color: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+}
+
+.desktop-popover .cc-module-toggle {
+  min-width: 38px;
+  min-height: 48px;
+  border-radius: 12px 0 0 12px;
+  background: none;
+  border: none;
+  border-right: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: none;
+}
+
+.desktop-popover .cc-module-toggle:checked {
+  color: @sd_accent_bright;
+  background-color: alpha(@sd_accent, 0.22);
+}
+
+.desktop-popover .cc-module-detail {
+  border-radius: 0 12px 12px 0;
+  background: none;
+  border: none;
+  box-shadow: none;
+  font-size: 11px;
+}
+
+.desktop-popover .cc-module-detail:hover {
+  background-color: rgba(255, 255, 255, 0.09);
+}
+
+.desktop-popover .cc-footer {
+  padding-top: 4px;
+}
+
+.desktop-popover .cc-toggle {
+  min-height: 54px;
+  border-radius: 12px;
+  background-color: rgba(255, 255, 255, 0.08);
+}
+
+.desktop-popover .cc-toggle:checked {
+  background-color: alpha(@sd_accent, 0.32);
+  color: @sd_accent_bright;
+}
+
+.desktop-popover .calendar-weekday {
+  font-size: 9px;
+  opacity: 0.62;
+}
+
+.desktop-popover .calendar-day {
+  border-radius: 20px;
+  font-size: 11px;
+}
+
+.desktop-popover .calendar-day.outside {
+  opacity: 0.38;
+}
+
+.desktop-popover .calendar-day.today {
+  background-color: @sd_accent;
+  color: #ffffff;
+  font-weight: 700;
+}
+
+.desktop-popover .error {
+  color: @sd_danger;
+  font-size: 11px;
+}
+
+.duo-atrium-dock button.dock-clock {
+  background-image: none;
+  background: none;
+  border: none;
+  box-shadow: none;
+  padding: 0;
+  color: inherit;
+}
+
+.desktop-popover .context-menu-content {
+  padding: 6px;
+  border-radius: 14px;
+}
+
+.desktop-popover .context-menu-item {
+  min-height: 24px;
+  padding: 4px 9px;
+  border-radius: 8px;
+  font-size: 11px;
+}
+
+.desktop-popover .overflow-content {
+  padding: 10px;
+}
+
+.desktop-popover .overflow-content button {
+  min-height: 32px;
+  border-radius: 9px;
+}
+
+.duo-atrium-dock .dock-battery-percent {
+  font-size: 10px;
+  line-height: 1.0;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.86;
+}
+
+.duo-atrium-dock .charging {
+  color: #78c878;
+  opacity: 1;
 }

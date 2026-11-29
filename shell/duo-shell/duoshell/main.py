@@ -29,6 +29,8 @@ from . import (  # noqa: E402
     apphubmodel,
     apps,
     deskmodel,
+    desktopmodel,
+    desktopsurfaces,
     displaymodel,
     dockmodel,
     homemodel,
@@ -53,6 +55,7 @@ from . import (  # noqa: E402
 )  # noqa: E402
 from .accessory import AccessoryBar  # noqa: E402
 from .androidstart import AndroidStart  # noqa: E402
+from .atriumdock import AtriumDock  # noqa: E402
 from .bar import StatusBar  # noqa: E402
 from .confirm import ConfirmSheet  # noqa: E402
 from .dbus import Bluetooth, Keyboard  # noqa: E402
@@ -67,7 +70,6 @@ from .notifications import NotificationCenter  # noqa: E402
 from .quickmenu import QuickMenu  # noqa: E402
 from .safetimer import keep_running  # noqa: E402
 from .simpin import SimPinDialog  # noqa: E402
-from .taskbar import Taskbar  # noqa: E402
 from .volumeosd import VolumeKeys, VolumeOsd  # noqa: E402
 from .wallpaperview import WallpaperWatch  # noqa: E402
 from .weather import Weather  # noqa: E402
@@ -98,11 +100,15 @@ class Shell:
         self.laptop_keys = {}
         # The strip's input method / voice state (voicestatus, laptop mode only).
         self.voice = None
-        # The OSK's microphone button's helper (duo-vk-mic holds Alt_R).
+        # The OSK's and laptop deck's microphone helper (duo-vk-mic holds
+        # Alt_R). `mic_owner` says which surface started the hold: their
+        # release rules differ.
         self.mic = vkmic.VkMic()
+        self.mic_owner = None
         # A desk's taskbar and app menu, by output (deskmodel).
         self.taskbars = {}
         self.desk_menus = {}
+        self.desktop_surfaces = {}
         # "Desktop or Mirror?" for a display plugged in, by panel (displayprompt).
         self.display_prompts = {}
         self.volume_osds = {}
@@ -119,6 +125,7 @@ class Shell:
         self.outputs_geo = None
         self.geometry_fetching = False
         self._app_index = None
+        self.dock_target = dockmodel.load_target(dockmodel.config_path())
         self.state = {
             "battery": (None, None),
             "wifi": {"state": None},
@@ -311,7 +318,13 @@ class Shell:
             from .shellbus import ShellBus
 
             self.shellbus = ShellBus(
-                self.open_quick, self.close_quicks, lambda: list(self.bars), log
+                self.open_quick,
+                self.close_quicks,
+                lambda: list(self.bars),
+                log,
+                toggle_desktop=self.toggle_desktop_surface,
+                close_desktop=self.close_all_desktop_surfaces,
+                set_dock_edge=self.set_dock_edge,
             )
         except (ImportError, ValueError, GLib.Error) as e:
             log("no system bus remote (%s)" % e)
@@ -353,6 +366,7 @@ class Shell:
                     self.laptop_keys,
                     self.taskbars,
                     self.desk_menus,
+                    self.desktop_surfaces,
                     self.display_prompts,
                     self.volume_osds,
                     self.ambient_views,
@@ -442,6 +456,7 @@ class Shell:
 
     def apps_changed(self):
         self._app_index = None
+        self.dock_target = dockmodel.load_target(dockmodel.config_path())
         for grid in self.grids.values():
             grid.populate()
         self.refresh_docks(force=True)
@@ -686,6 +701,20 @@ class Shell:
             self.docks[name] = dock
         return dock
 
+    def set_dock_target(self, target):
+        self.dock_target = desktopmodel.normalize_target(target)
+        try:
+            dockmodel.save_target(dockmodel.config_path(), self.dock_target)
+        except OSError as e:
+            log("dock: cannot save the output target: %s" % e)
+        self.sync_docks()
+
+    def cycle_dock_target(self):
+        order = desktopmodel.DOCK_TARGETS
+        pos = order.index(self.dock_target) if self.dock_target in order else 0
+        self.set_dock_target(order[(pos + 1) % len(order)])
+        return self.dock_target
+
     def toggle_pin(self, desktop_id):
         self.pinned = dockmodel.toggle_pin(self.pinned, desktop_id)
         try:
@@ -694,6 +723,13 @@ class Shell:
             log("dock: cannot save the pinned apps: %s" % e)
         self.refresh_docks()
         return desktop_id in self.pinned
+
+    def update_dock_contrast(self, luminance):
+        """Apply wallpaper-driven Dock contrast with hysteresis on every desk."""
+        for taskbar in self.taskbars.values():
+            taskbar.set_material_variant(
+                desktopmodel.contrast_variant(luminance, taskbar.material_variant)
+            )
 
     def refresh_docks(self, force=False):
         for dock in self.docks.values():
@@ -712,9 +748,12 @@ class Shell:
         on every panel the overview is on; a peeking dock goes when its
         panel goes dark or a fullscreen window (a video) comes to its front."""
         st = self.wc_state or {}
+        selected_desk = desktopmodel.dock_output(st, list(self.bars), self.dock_target)
         for name in self.bars:
             dock = self.docks.get(name)
             want = dockmodel.wanted(st, name)
+            if want == "taskbar" and name != selected_desk:
+                want = None
             grid = self.grids.get(name)
             if want == "home" and grid is not None and grid.get_visible():
                 want = None  # the app grid covers the home screen
@@ -739,6 +778,10 @@ class Shell:
                 menu = self.desk_menus.get(name)
                 if menu is not None:
                     menu.close_menu()
+                manager = self.desktop_surfaces.get(name)
+                if manager is not None:
+                    manager.controller.close_all()
+                    manager.sync()
             if want is not None:
                 dock = self.dock_for(name)
                 if dock.mode != want:
@@ -796,6 +839,22 @@ class Shell:
             "ime": _("input method service is off"),
         }.get(self._voice().reason, "")
 
+    def _mic_press(self, owner):
+        self.mic.press()
+        if self.mic.held:
+            self.mic_owner = owner
+
+    def _mic_release(self):
+        self.mic.release()
+        if not self.mic.held:
+            self.mic_owner = None
+
+    def _mic_toggle(self, owner):
+        if self.mic.held:
+            self._mic_release()
+        else:
+            self._mic_press(owner)
+
     def _voice_gate(self):
         """The voice watcher runs while a voice surface can show: the laptop
         deck's strip or the OSK's microphone button. When the last one goes
@@ -815,8 +874,10 @@ class Shell:
         # The held helper key lets go when the watcher stops, and also
         # when the input deck or the lock screen replaces the OSK it came
         # from (oskpolicy.mic_releases).
-        if oskpolicy.mic_releases(on, deck, bool((self.wc_state or {}).get("locked"))):
-            self.mic.release()
+        if self.mic.held and oskpolicy.mic_releases(
+            on, deck, bool((self.wc_state or {}).get("locked")), self.mic_owner or "osk"
+        ):
+            self._mic_release()
 
     def sync_laptop(self):
         """The labels on laptop mode's keyboard panel (duo-wc draws the caps)."""
@@ -846,9 +907,9 @@ class Shell:
         if not self.mic.available or voice.state == "error":
             return
         if voice.state == "listening":
-            self.mic.release()
+            self._mic_release()
         elif oskpolicy.mic_presses(voice.im):
-            self.mic.press()
+            self._mic_press("osk")
 
     # -- a desk: an external display, laptop mode's desk panel (deskmodel) -------------
 
@@ -879,7 +940,57 @@ class Shell:
                 menu = self.desk_menus.get(name)
                 if menu is not None:
                     menu.close_menu()
+                manager = self.desktop_surfaces.get(name)
+                if manager is not None:
+                    manager.controller.close_all()
+                    manager.sync()
         self.sync_docks()
+
+    def desktop_surface_manager_for(self, name):
+        """The laptop/desktop popover owner on one desk output. These are
+        Desktop Mode surfaces only: mobile quick menu and desk menu routes
+        remain separate and unchanged."""
+        st = self.wc_state or {}
+        if not deskmodel.is_desk(st, name):
+            return None
+        monitor = self.monitor_named(name)
+        if monitor is None:
+            return None
+        manager = self.desktop_surfaces.get(name)
+        if manager is None:
+            manager = desktopsurfaces.DesktopSurfaceManager(self.app, self, monitor)
+            self.desktop_surfaces[name] = manager
+        return manager
+
+    def close_other_desktop_surfaces(self, keep):
+        """Desktop popovers are one global presentation, not one per panel."""
+        for name, manager in self.desktop_surfaces.items():
+            if name != keep and manager.controller.is_open():
+                manager.controller.close_all()
+                manager.sync()
+
+    def set_dock_edge(self, edge):
+        for dock in list(self.taskbars.values()):
+            dock.set_edge(edge)
+
+    def toggle_desktop_surface(self, name, kind):
+        manager = self.desktop_surface_manager_for(name)
+        if manager is not None:
+            self.close_other_desktop_surfaces(name)
+            manager.toggle(kind)
+
+    def close_desktop_surface(self, name):
+        manager = self.desktop_surfaces.get(name)
+        if manager is None or not manager.controller.is_open():
+            return False
+        manager.escape()
+        return True
+
+    def close_all_desktop_surfaces(self):
+        for manager in self.desktop_surfaces.values():
+            if manager.controller.is_open():
+                manager.controller.close_all()
+                manager.sync()
 
     def taskbar_for(self, name):
         monitor = self.monitor_named(name)
@@ -887,7 +998,7 @@ class Shell:
             return None
         taskbar = self.taskbars.get(name)
         if taskbar is None:
-            taskbar = Taskbar(self.app, self, monitor)
+            taskbar = AtriumDock(self.app, self, monitor)
             self.taskbars[name] = taskbar
         return taskbar
 
@@ -941,22 +1052,34 @@ class Shell:
 
     def desk_settings(self, name, action, display):
         """Duo Settings on a desk, at a page (`action`: the desktop file's
-        action, wallpaper) or its first."""
-        info = Gio.DesktopAppInfo.new("org.duo2os.Settings.desktop")
-        if info is None:
-            return
+        action, wallpaper) or its first. Fall back to the installed binary:
+        distributions that do not index /usr/local/share/applications must
+        not make the Launcher's Settings button silently dead."""
         try:
             wc.request("expect_window", output=name)
         except (OSError, RuntimeError, ValueError) as e:
             log("expect_window: %s" % e)
-        context = display.get_app_launch_context()
+        info = Gio.DesktopAppInfo.new("org.duo2os.Settings.desktop")
+        launched = False
+        if info is not None:
+            context = display.get_app_launch_context()
+            try:
+                if action and action in (info.list_actions() or []):
+                    info.launch_action(action, context)
+                else:
+                    info.launch([], context)
+                launched = True
+            except GLib.Error as e:
+                log("Settings desktop launch failed: %s" % e.message)
+        if launched:
+            return
+        argv = ["/usr/local/bin/duo-settings"]
+        if action:
+            argv.append(action)
         try:
-            if action and action in (info.list_actions() or []):
-                info.launch_action(action, context)
-            else:
-                info.launch([], context)
+            Gio.Subprocess.new(argv, Gio.SubprocessFlags.NONE)
         except GLib.Error as e:
-            log("Settings: %s" % e.message)
+            log("Settings launch failed: %s" % e.message)
 
     def sync_display_prompt(self):
         """The question about a display plugged in (displaymodel.asking), on
@@ -1447,6 +1570,10 @@ class Shell:
         elif event == "laptop_ime":
             # The input deck's IME cell: the shell owns fcitx5/WowType.
             self._voice().cycle_im()
+        elif event == "laptop_voice":
+            # The deck's dedicated microphone: tap-to-toggle the real
+            # WowType trigger helper; its state is never simulated here.
+            self._mic_toggle("deck")
         elif event == "ring_silence":
             # duo-wc's power key, pressed while a call rang aloud: silenced
             # (the screen stayed as it was; duo-wc's ring is silent now).
@@ -1495,8 +1622,8 @@ class Shell:
         # home screen already, the app grid - the same as "long" below.
         if deskmodel.is_desk(self.wc_state, output):
             # A desk has the app menu, not the phone's app grid.
-            log("swipe up (%s) on %s: the desk's app menu" % (kind, output))
-            self.toggle_desk_menu(output)
+            log("swipe up (%s) on %s: the desktop launcher" % (kind, output))
+            self.toggle_desktop_surface(output, "launcher")
             return
         # A swipe on a panel that shows home already: the hub's All Apps.
         log("swipe up (%s) on %s: app hub, all apps" % (kind, output))
@@ -1509,6 +1636,10 @@ class Shell:
         opened on a panel with the grid open sat under it (the owner,
         2026-11-12: Text Editor under the app grid)."""
         for output in launchermodel.front_outputs(message):
+            manager = self.desktop_surfaces.get(output)
+            if manager is not None and manager.controller.is_open():
+                manager.controller.close_all()
+                manager.sync()
             menu = self.desk_menus.get(output)
             if menu is not None and menu.get_visible():
                 log("window %s in front on %s: app menu closes" % (message.get("window"), output))
@@ -1561,6 +1692,8 @@ class Shell:
         sim = self.sim_dialogs.get(output)
         if sim is not None and sim.get_visible():
             self.sim_prompt_later()
+            return
+        if self.close_desktop_surface(output):
             return
         quick = self.quicks.get(output)
         if quick is not None and quick.get_visible():

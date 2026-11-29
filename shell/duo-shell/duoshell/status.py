@@ -28,10 +28,14 @@ def battery_icon(percent, status):
     if percent is None:
         return "battery-missing-symbolic"
     level = max(0, min(100, int(round(percent / 10.0)) * 10))
-    charging = status in ("Charging", "Full")
-    if level == 100 and charging:
+    # Linux's "Not charging" means the charger is connected while the gauge
+    # is not currently charging the cells (charge hold, heat, or nearly full).
+    # The shell's compact icon uses the charging glyph for that plugged-in
+    # state too; the percentage remains the precise charge level.
+    powered = status in ("Charging", "Full", "Not charging")
+    if level == 100 and status in ("Charging", "Full"):
         return "battery-level-100-charged-symbolic"
-    return "battery-level-%d%s-symbolic" % (level, "-charging" if charging else "")
+    return "battery-level-%d%s-symbolic" % (level, "-charging" if powered else "")
 
 
 def find_battery(root=POWER_SUPPLY):
@@ -110,6 +114,26 @@ def wifi_icon(wifi):
     return "network-wireless-offline-symbolic"
 
 
+def decode_ssid(text):
+    """Decode wpa_supplicant hex byte escapes in an SSID as UTF-8."""
+    if text is None or "\\x" not in text:
+        return text
+    raw = bytearray()
+    i = 0
+    while i < len(text):
+        if (
+            text[i : i + 2] == "\\x"
+            and i + 3 < len(text)
+            and all(c in "0123456789abcdefABCDEF" for c in text[i + 2 : i + 4])
+        ):
+            raw.append(int(text[i + 2 : i + 4], 16))
+            i += 4
+        else:
+            raw.extend(text[i].encode("utf-8", errors="replace"))
+            i += 1
+    return raw.decode("utf-8", errors="replace")
+
+
 def wifi_from_wpa(status, signal):
     """A read_wifi() result from wpa_supplicant's STATUS and SIGNAL_POLL
     replies (either may be None)."""
@@ -138,7 +162,7 @@ def wifi_from_wpa(status, signal):
         rssi = None
     if rssi is not None and rssi <= -1000:  # "no signal" sentinel some drivers report
         rssi = None
-    return {"state": state, "ssid": st.get("ssid"), "rssi": rssi}
+    return {"state": state, "ssid": decode_ssid(st.get("ssid")), "rssi": rssi}
 
 
 def find_wifi_iface():
