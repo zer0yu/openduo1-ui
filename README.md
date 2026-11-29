@@ -1,3 +1,9 @@
+> **Workspace boundary note (2026-11-25):** this checkout is an upstream
+> Andy1210/OpenDuo working clone named `repositories/openduo1-ui` inside the
+> OpenDuo1 workspace. It is not evidence of a public user fork. The local
+> `duo1-laptop-input` branch is ahead of upstream main and must be preserved;
+> the user decided on 2026-11-25 to keep this as an independently held downstream/feature line rather than preparing an upstream PR. No public remote or fork has been created yet.
+
 # OpenDuo
 
 OpenDuo is a Linux system for the **Microsoft Surface Duo 2** (Snapdragon 888,
