@@ -29,6 +29,7 @@ use smithay::reexports::wayland_protocols_misc::zwp_virtual_keyboard_v1::server:
 use smithay::reexports::wayland_server::protocol::{wl_output::WlOutput, wl_seat, wl_surface::WlSurface};
 use smithay::reexports::wayland_server::{Client, DisplayHandle, Resource as _};
 use smithay::utils::{Logical, Point, Rectangle, Serial, Transform};
+use smithay::wayland::background_effect::BackgroundEffectState;
 use smithay::wayland::buffer::BufferHandler;
 use smithay::wayland::compositor::{
     get_parent, is_sync_subsurface, send_surface_state, with_states, CompositorClientState,
@@ -383,6 +384,9 @@ pub struct DuoWc {
     pub next_window_id: u64,
 
     pub compositor_state: CompositorState,
+    /// Background effects (ext-background-effect-v1), rendered by crate::blur.
+    #[allow(dead_code)]
+    pub background_effect_state: BackgroundEffectState,
     pub shm_state: ShmState,
     pub seat_state: SeatState<DuoWc>,
     pub data_device_state: DataDeviceState,
@@ -569,6 +573,8 @@ pub struct DuoWc {
     pub osk_start: crate::textspy::OskStartHold,
     /// The rotation animation per panel ([`crate::rotanim`]).
     pub rotation_anim: crate::rotanim::Gfx,
+    /// Background blur shader state ([`crate::blur`]).
+    pub blur: crate::blur::Gfx,
     /// An action waiting for the user's yes in the shell (`confirm`).
     pub pending_confirm: Option<PendingConfirm>,
     pub confirm_serial: u64,
@@ -1828,6 +1834,7 @@ impl DuoWc {
         let carry = carry.as_ref().map(|plan| (&mut self.carry.gfx, plan));
         let mut elements = crate::render::elements(
             &mut device.renderer,
+            &mut self.blur,
             &self.space,
             output,
             overview,

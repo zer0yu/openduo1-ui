@@ -59,6 +59,8 @@ smithay::backend::renderer::element::render_elements! {
     Shader=smithay::backend::renderer::gles::element::PixelShaderElement,
     /// The turning snapshot of a rotation (crate::rotanim), in front of all.
     Rotate=smithay::backend::renderer::gles::element::TextureShaderElement,
+    /// A bounded framebuffer-capture background blur (crate::blur).
+    Blur=crate::blur::BlurElement,
     /// A panel's picture on a display that mirrors it (crate::mirrorlive).
     Mirror=smithay::backend::renderer::element::texture::TextureRenderElement<smithay::backend::renderer::gles::GlesTexture>,
 }
@@ -80,6 +82,7 @@ pub enum Ambient {
 #[allow(clippy::too_many_arguments)] // each is one layer of the frame, from one owner
 pub fn elements(
     renderer: &mut GlesRenderer,
+    blur_gfx: &mut crate::blur::Gfx,
     space: &Space<Window>,
     output: &Output,
     overview: Option<(&mut crate::taskview::Gfx, &crate::taskview::Plan)>,
@@ -94,6 +97,8 @@ pub fn elements(
         return Vec::new();
     };
     let scale = Scale::from(output.current_scale().fractional_scale());
+    let output_phys =
+        smithay::utils::Rectangle::from_size(output_geometry.size.to_f64().to_physical(scale).to_i32_round());
     let mut elements = Vec::new();
     // A rotation's turning snapshot covers everything (crate::rotanim).
     elements.extend(front);
@@ -153,7 +158,7 @@ pub fn elements(
     // the overview holds the keyboard focus off the windows.
     let hide_osk = overview.is_some() || carry.as_ref().map(|(_, p)| p.hide_osk).unwrap_or(false);
     let layers = layer_map_for_output(output);
-    let push_layers = |elements: &mut Vec<Element>, renderer: &mut GlesRenderer, wanted: Layer| {
+    let mut push_layers = |elements: &mut Vec<Element>, renderer: &mut GlesRenderer, wanted: Layer| {
         for layer in layers.layers_on(wanted).rev() {
             if AMBIENT_NAMESPACES.contains(&layer.namespace()) {
                 // The shell keeps its peek / glance surfaces mapped, ready:
@@ -175,6 +180,16 @@ pub fn elements(
             };
             // Layer geometry is already relative to its output.
             let location: Point<i32, Physical> = geometry.loc.to_physical_precise_round(scale);
+            if let Some(blur) = crate::blur::for_layer(
+                renderer,
+                blur_gfx,
+                layer.wl_surface(),
+                geometry.loc,
+                scale,
+                output_phys,
+            ) {
+                elements.push(Element::Blur(blur));
+            }
             elements.extend(AsRenderElements::<GlesRenderer>::render_elements::<Element>(
                 layer, renderer, location, scale, 1.0,
             ));
@@ -247,6 +262,7 @@ pub fn elements(
                 rect: preview.inset(6.0),
                 radius: 18.0,
                 fill: crate::fx::premul(accent, 0.22),
+                fill_top: None,
                 edge: crate::fx::premul(accent, 0.85),
                 border: 2.5,
                 soft: 0.0,

@@ -45,6 +45,7 @@ varying vec2 v_coords;
 uniform vec2 size;
 uniform float alpha;
 uniform vec4 fill;
+uniform vec4 fill_top;
 uniform vec4 edge;
 uniform float radius;
 uniform float border;
@@ -70,7 +71,11 @@ void main() {
         return;
     }
     float inner = clamp(0.5 - (d + border), 0.0, 1.0);
-    vec4 c = border > 0.0 ? mix(edge, fill, inner) : fill;
+    vec4 grad = mix(fill_top, fill, clamp(v_coords.y, 0.0, 1.0));
+    vec4 c = border > 0.0 ? mix(edge, grad, inner) : grad;
+    float top_dist = v_coords.y * size.y;
+    float top_line = (1.0 - smoothstep(0.0, 1.6, top_dist)) * inner;
+    c.rgb += vec3(0.025) * top_line * step(0.5, fill.a);
     gl_FragColor = c * cover * alpha;
 }
 "#;
@@ -82,8 +87,10 @@ pub struct RoundedBox {
     pub rect: Rect,
     /// Corner radius (logical px).
     pub radius: f64,
-    /// Fill, premultiplied.
+    /// Fill at the bottom, premultiplied.
     pub fill: [f32; 4],
+    /// Fill at the top (None: the same as the bottom), premultiplied.
+    pub fill_top: Option<[f32; 4]>,
     /// Border colour, premultiplied, and its width (logical px; 0 = none).
     pub edge: [f32; 4],
     /// Border width.
@@ -107,6 +114,7 @@ impl RoundedBox {
             ),
             radius: radius + soft,
             fill: [0.0, 0.0, 0.0, opacity],
+            fill_top: None,
             edge: [0.0; 4],
             border: 0.0,
             soft,
@@ -142,6 +150,7 @@ impl Gfx {
                 ROUNDED_SRC,
                 &[
                     UniformName::new("fill", UniformType::_4f),
+                    UniformName::new("fill_top", UniformType::_4f),
                     UniformName::new("edge", UniformType::_4f),
                     UniformName::new("radius", UniformType::_1f),
                     UniformName::new("border", UniformType::_1f),
@@ -176,8 +185,10 @@ impl Gfx {
             (b.rect.w.round().max(1.0) as i32, b.rect.h.round().max(1.0) as i32).into(),
         );
         let uniforms = || {
+            let top = b.fill_top.unwrap_or(b.fill);
             vec![
                 Uniform::new("fill", (b.fill[0], b.fill[1], b.fill[2], b.fill[3])),
+                Uniform::new("fill_top", (top[0], top[1], top[2], top[3])),
                 Uniform::new("edge", (b.edge[0], b.edge[1], b.edge[2], b.edge[3])),
                 Uniform::new("radius", (b.radius * scale) as f32),
                 Uniform::new("border", (b.border * scale) as f32),
@@ -335,6 +346,7 @@ pub fn span_pad_elements(
             rect: pad.inset(2.0),
             radius: 14.0,
             fill: premul(ACCENT, if hot { 0.30 } else { 0.12 }),
+            fill_top: None,
             edge: premul(ACCENT, if hot { 0.95 } else { 0.55 }),
             border: 2.0,
             soft: 0.0,
@@ -368,6 +380,7 @@ pub fn back_arrow_elements(
             rect: ring,
             radius: ring.w / 2.0,
             fill,
+            fill_top: None,
             edge: premul([1.0, 1.0, 1.0, 1.0], 0.25 * alpha),
             border: if arrow.armed { 0.0 } else { 1.5 },
             soft: 0.0,

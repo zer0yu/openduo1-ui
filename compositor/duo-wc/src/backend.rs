@@ -824,6 +824,7 @@ pub fn render(state: &mut DuoWc, crtc: crtc::Handle) {
     } else {
         let mut elements = crate::render::elements(
             &mut device.renderer,
+            &mut state.blur,
             &state.space,
             &output,
             overview,

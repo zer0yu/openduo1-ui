@@ -40,6 +40,7 @@ pub mod stitch;
 pub mod trust;
 
 mod backend;
+mod blur;
 mod capture;
 mod devicereg;
 mod devicestate;
@@ -196,6 +197,9 @@ pub fn run(options: cli::Options) -> Result<()> {
         popups: Default::default(),
         next_window_id: 1,
         compositor_state: CompositorState::new::<DuoWc>(&display_handle),
+        background_effect_state: smithay::wayland::background_effect::BackgroundEffectState::new::<DuoWc>(
+            &display_handle,
+        ),
         shm_state: ShmState::new::<DuoWc>(&display_handle, Vec::new()),
         seat_state,
         data_device_state: DataDeviceState::new::<DuoWc>(&display_handle),
@@ -331,6 +335,7 @@ pub fn run(options: cli::Options) -> Result<()> {
         pending_confirm: None,
         confirm_serial: 0,
         rotation_anim: rotanim::Gfx::new(config.rotate_anim_ms),
+        blur: Default::default(),
         back_swipe: config.back_swipe,
         back_swipe_set: config.back_swipe_set,
         edge_zone: config.edge_zone,

@@ -4,6 +4,19 @@
 
 use super::*;
 
+impl smithay::wayland::background_effect::ExtBackgroundEffectHandler for DuoWc {
+    fn set_blur_region(
+        &mut self,
+        _wl_surface: WlSurface,
+        region: smithay::wayland::compositor::RegionAttributes,
+    ) {
+        static SEEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+        if !SEEN.swap(true, std::sync::atomic::Ordering::Relaxed) {
+            tracing::info!(rectangles = region.rects.len(), "the first background blur region is pending");
+        }
+    }
+}
+
 impl CompositorHandler for DuoWc {
     fn compositor_state(&mut self) -> &mut CompositorState {
         &mut self.compositor_state
@@ -201,7 +214,8 @@ impl SelectionHandler for DuoWc {
     }
 }
 
-// Xwayland's window manager needs it; there is no drag and drop.
+// Drag-and-drop negotiation itself is Smithay's; the compositor owns the
+// grab so the source and target clients can complete the drop.
 impl smithay::input::dnd::DndGrabHandler for DuoWc {}
 
 impl DataDeviceHandler for DuoWc {
@@ -222,8 +236,46 @@ impl smithay::wayland::selection::wlr_data_control::DataControlHandler for DuoWc
     }
 }
 
-// Nothing to drag yet; the default refuses the grab.
-impl WaylandDndGrabHandler for DuoWc {}
+impl WaylandDndGrabHandler for DuoWc {
+    fn dnd_requested<S: smithay::input::dnd::Source>(
+        &mut self,
+        source: S,
+        _icon: Option<WlSurface>,
+        seat: Seat<Self>,
+        serial: smithay::utils::Serial,
+        type_: smithay::input::dnd::GrabType,
+    ) {
+        match type_ {
+            smithay::input::dnd::GrabType::Pointer => {
+                let Some(pointer) = seat.get_pointer() else {
+                    source.cancel();
+                    return;
+                };
+                let Some(start_data) = pointer.grab_start_data() else {
+                    source.cancel();
+                    return;
+                };
+                let grab =
+                    smithay::input::dnd::DnDGrab::new_pointer(&self.display_handle, start_data, source, seat);
+                pointer.set_grab(self, grab, serial, smithay::input::pointer::Focus::Keep);
+            }
+            smithay::input::dnd::GrabType::Touch => {
+                let Some(touch) = seat.get_touch() else {
+                    source.cancel();
+                    return;
+                };
+                let Some(start_data) = touch.grab_start_data() else {
+                    source.cancel();
+                    return;
+                };
+                let grab =
+                    smithay::input::dnd::DnDGrab::new_touch(&self.display_handle, start_data, source, seat);
+                touch.set_grab(self, grab, serial);
+            }
+        }
+        self.queue_redraw_all();
+    }
+}
 
 /// Decorations are the compositor's, and there are none: every window is
 /// maximized, so a title bar would only take room on a small panel.
@@ -771,5 +823,6 @@ smithay::delegate_xdg_activation!(DuoWc);
 smithay::delegate_xdg_foreign!(DuoWc);
 smithay::delegate_foreign_toplevel_list!(DuoWc);
 smithay::delegate_ext_data_control!(DuoWc);
+smithay::delegate_background_effect!(DuoWc);
 smithay::delegate_data_control!(DuoWc);
 smithay::delegate_xwayland_shell!(DuoWc);
