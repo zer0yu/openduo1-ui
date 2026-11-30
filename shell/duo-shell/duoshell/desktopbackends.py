@@ -14,13 +14,27 @@ def parse_scan_results(text):
         except ValueError:
             signal = None
         secure = "WPA" in flags or "RSN" in flags or "WEP" in flags
+        enterprise = "EAP" in flags
         from . import status
 
         out.append(
-            {"ssid": status.decode_ssid(ssid), "signal": signal, "secure": secure, "frequency": freq}
+            {"ssid": status.decode_ssid(ssid), "signal": signal, "secure": secure, "enterprise": enterprise, "frequency": freq}
         )
     out.sort(key=lambda n: -(n["signal"] if n["signal"] is not None else -999))
-    return out
+    # One row per network: a scan yields one BSS per radio, so a multi-band
+    # network would otherwise appear as duplicate rows and every one of them
+    # would carry the Connected badge. Hidden networks (no SSID) cannot be
+    # told apart at all and stay individual rows.
+    deduped = []
+    seen = set()
+    for network in out:
+        ssid = network["ssid"]
+        if ssid:
+            if ssid in seen:
+                continue
+            seen.add(ssid)
+        deduped.append(network)
+    return deduped
 
 
 def wifi_connect_commands(ssid, password=None):
@@ -36,5 +50,8 @@ def wifi_connect_commands(ssid, password=None):
         cmds.append(["SET_NETWORK", net, "psk", quoted(password)])
     else:
         cmds.append(["SET_NETWORK", net, "key_mgmt", "NONE"])
-    cmds += [["ENABLE_NETWORK", net], ["SELECT_NETWORK", net], ["SAVE_CONFIG"]]
+    # Do not persist test or ad-hoc connections implicitly. wpa_supplicant
+    # may keep the association for the running boot, but SAVE_CONFIG is a
+    # separate explicit user/settings decision.
+    cmds += [["ENABLE_NETWORK", net], ["SELECT_NETWORK", net]]
     return cmds

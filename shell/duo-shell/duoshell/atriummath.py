@@ -50,6 +50,12 @@ def ease_out(t):
     return 1.0 - u * u * u
 
 
+def raised_cosine_ease(t):
+    """Finite-duration raised-cosine ease used by fixed-length morphs."""
+    t = clamp(t, 0.0, 1.0)
+    return 0.5 - 0.5 * math.cos(math.pi * t)
+
+
 def ease_out_back(t, overshoot):
     """Ease-out that passes the end by a little before settling."""
     t = clamp(t, 0.0, 1.0) - 1.0
@@ -64,6 +70,22 @@ def approach(value, target, dt_ms, rate):
 def approach_snap(value, target, dt_ms, rate, epsilon):
     value = approach(value, target, dt_ms, rate)
     return target if abs(target - value) < epsilon else value
+
+
+def frame_interval_stats(times_us):
+    """Frame-clock interval statistics in milliseconds for validation logs."""
+    times = list(times_us or [])
+    deltas = [(b - a) / 1000.0 for a, b in zip(times, times[1:]) if b >= a]
+    if not deltas:
+        return {"frames": len(times), "mean_ms": 0.0, "p95_ms": 0.0, "max_ms": 0.0}
+    ordered = sorted(deltas)
+    p95 = ordered[min(len(ordered) - 1, int((len(ordered) - 1) * 0.95))]
+    return {
+        "frames": len(times),
+        "mean_ms": sum(deltas) / len(deltas),
+        "p95_ms": p95,
+        "max_ms": ordered[-1],
+    }
 
 
 class Follow:

@@ -378,6 +378,15 @@ def run():
         "foot.desktop" in before_pins and "foot.desktop" not in shell.pinned,
     )
 
+    settings = Gtk.Settings.get_default()
+    settings.set_property("gtk-enable-animations", False)
+    dock.set_material_variant("dark")
+    spin(20)
+    check(
+        "reduced motion makes dock material switch immediate",
+        dock.material_variant == "dark" and abs(dock.background.mix) < 0.001,
+    )
+    settings.set_property("gtk-enable-animations", True)
     dock.close()
 
     many = Shell(["app%02d.desktop" % i for i in range(30)])

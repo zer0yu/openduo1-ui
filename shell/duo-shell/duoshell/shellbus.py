@@ -19,6 +19,8 @@ policy the name is never had: the remote is simply not there.
 `decide` is pure (tests/test_shellbus.py).
 """
 
+import os
+
 try:
     from gi.repository import Gio, GLib
 except ImportError:  # pure decision tests run without GTK
@@ -50,7 +52,20 @@ def allowed(uid):
     return uid == 0
 
 
-def decide(method, args, uid, outputs):
+DESKTOP_ACTUATOR_FLAG = "/run/duo-shell-desktop-actuator"
+
+
+def desktop_actuator_enabled(path=DESKTOP_ACTUATOR_FLAG):
+    """Desktop actuation is a validation escape hatch, not release behavior.
+
+    Root must deliberately create this runtime-only flag for a validation run.
+    It is absent after reboot and is removed after captures, so release shells
+    do not expose arbitrary surface opening even on the root-only system bus.
+    """
+    return os.path.isfile(path)
+
+
+def decide(method, args, uid, outputs, actuator_enabled=None):
     """(action, output, error) for a call: action "open" / "close" or None,
     error a (D-Bus error name, message) or None."""
     if not allowed(uid):
@@ -69,6 +84,17 @@ def decide(method, args, uid, outputs):
         return "open", output, None
     if method == "CloseQuickMenu":
         return "close", None, None
+    if method in ("OpenDesktopSurface", "CloseDesktopSurfaces", "SetDockEdge"):
+        enabled = desktop_actuator_enabled() if actuator_enabled is None else actuator_enabled
+        if not enabled:
+            return (
+                None,
+                None,
+                (
+                    "org.freedesktop.DBus.Error.AccessDenied",
+                    "desktop actuator disabled (missing %s)" % DESKTOP_ACTUATOR_FLAG,
+                ),
+            )
     if method == "OpenDesktopSurface":
         output, kind = (list(args) + ["", ""])[:2]
         if output not in outputs:
@@ -80,7 +106,14 @@ def decide(method, args, uid, outputs):
                     "no output %r (outputs: %s)" % (output, ", ".join(sorted(outputs)) or "none"),
                 ),
             )
-        if kind not in ("launcher", "control_center", "calendar"):
+        if kind not in (
+            "launcher",
+            "control_center",
+            "control_center_wifi",
+            "control_center_bluetooth",
+            "calendar",
+            "window_preview",
+        ):
             return (
                 None,
                 None,
@@ -111,7 +144,7 @@ class ShellBus:
         close_quicks,
         outputs,
         log,
-        toggle_desktop=None,
+        open_desktop=None,
         close_desktop=None,
         set_dock_edge=None,
     ):
@@ -119,7 +152,7 @@ class ShellBus:
             raise ImportError("PyGObject is required for the system bus remote")
         self.open_quick = open_quick
         self.close_quicks = close_quicks
-        self.toggle_desktop = toggle_desktop
+        self.open_desktop = open_desktop
         self.close_desktop = close_desktop
         self.set_dock_edge = set_dock_edge
         self.outputs = outputs
@@ -158,8 +191,8 @@ class ShellBus:
             self.log("%s %s%s (uid %d)" % (NAME, method, " " + shown if shown else "", uid))
             if action == "open":
                 self.open_quick(output)
-            elif action == "desktop" and self.toggle_desktop is not None:
-                self.toggle_desktop(output[0], output[1])
+            elif action == "desktop" and self.open_desktop is not None:
+                self.open_desktop(output[0], output[1])
             elif action == "close_desktop" and self.close_desktop is not None:
                 self.close_desktop()
             elif action == "dock_edge" and self.set_dock_edge is not None:

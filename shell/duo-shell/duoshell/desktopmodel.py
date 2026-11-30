@@ -8,11 +8,13 @@ and the compositor-facing code consume them; tests run without a display.
 
 import calendar
 import datetime
+import os
+import subprocess
 
 from . import dockmodel, laptopmodel
 
-PRIMARY_SURFACES = ("launcher", "control_center", "calendar", "overflow", "context_menu")
-TRANSIENT_SURFACES = ("window_preview",)
+PRIMARY_SURFACES = ("launcher", "control_center", "calendar", "overflow")
+TRANSIENT_SURFACES = ("window_preview", "context_menu")
 DOCK_EDGES = ("bottom", "left")
 DOCK_TARGETS = ("auto", "dsi2", "dsi1", "dp1")
 
@@ -51,6 +53,15 @@ def dock_output(state, outputs, target="auto"):
         if lt.get("desk") in names:
             return lt.get("desk")
     return dockmodel.selected_desk(state, names)
+
+
+def centered_margin(trigger, surface_len, output_len, margin=8):
+    """Margin for centering a surface on a trigger while keeping it on screen."""
+    trigger = float(trigger or 0)
+    surface_len = max(1, int(surface_len or 1))
+    output_len = max(surface_len + 2 * margin, int(output_len or surface_len + 2 * margin))
+    wanted = round(trigger - surface_len / 2.0)
+    return max(margin, min(wanted, output_len - surface_len - margin))
 
 
 class SurfaceController:
@@ -242,16 +253,56 @@ def tap_window_action(windows, item, index):
     return "activate", target.get("id")
 
 
-def locale_firstweekday(lang=None):
-    """Best-effort GTK/system locale week start as calendar's Monday=0.
+def seconds_until_next_local_day(now=None):
+    """Seconds until just after the next local midnight (bounded timer use)."""
+    now = now or datetime.datetime.now().astimezone()
+    tomorrow = (now + datetime.timedelta(days=1)).date()
+    midnight = datetime.datetime.combine(tomorrow, datetime.time.min, tzinfo=now.tzinfo)
+    return max(1, int((midnight - now).total_seconds()) + 1)
 
-    Python exposes no glibc first-weekday nlitem. The desktop contract only
-    needs the common distinction: US/Canada-style locales start Sunday;
-    ISO-ish and most other locales start Monday.
+
+def _locale_k_time(lang=None):
+    env = os.environ.copy()
+    if lang:
+        env["LC_ALL"] = lang
+    try:
+        proc = subprocess.run(
+            ["locale", "-k", "LC_TIME"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            timeout=0.8,
+            env=env,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return proc.stdout or ""
+
+
+def locale_firstweekday(lang=None, runner=None):
+    """System LC_TIME week start as calendar's Monday=0.
+
+    glibc exposes the week origin (`week-1stday`) and the 1-based offset
+    `first_weekday`; adding offset-1 days to that date gives the actual
+    weekday. Do not infer territory behaviour from a language prefix. If the
+    platform has no usable LC_TIME data, Monday is the explicit fallback.
     """
-    text = (lang or "").split(".", 1)[0].lower()
-    sunday_prefixes = ("en_us", "en_ca", "en_ph", "zh_cn", "zh_tw", "ja", "ko")
-    return 6 if text.startswith(sunday_prefixes) else 0
+    text = runner(lang) if runner is not None else _locale_k_time(lang)
+    values = {}
+    for line in (text or "").splitlines():
+        if "=" in line:
+            key, value = line.split("=", 1)
+            values[key.strip()] = value.strip()
+    try:
+        origin_raw = int(values.get("week-1stday", ""))
+        offset = int(values.get("first_weekday", ""))
+        origin = datetime.date(origin_raw // 10000, (origin_raw // 100) % 100, origin_raw % 100)
+        if not 1 <= offset <= 7:
+            raise ValueError("first_weekday out of range")
+        return (origin + datetime.timedelta(days=offset - 1)).weekday()
+    except (ValueError, OverflowError):
+        return 0
 
 
 def calendar_month(year, month, today=None, firstweekday=0):

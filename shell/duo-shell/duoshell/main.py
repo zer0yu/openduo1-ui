@@ -125,6 +125,7 @@ class Shell:
         self.outputs_geo = None
         self.geometry_fetching = False
         self._app_index = None
+        self.apps_version = 0
         self.dock_target = dockmodel.load_target(dockmodel.config_path())
         self.state = {
             "battery": (None, None),
@@ -322,7 +323,7 @@ class Shell:
                 self.close_quicks,
                 lambda: list(self.bars),
                 log,
-                toggle_desktop=self.toggle_desktop_surface,
+                open_desktop=self.open_desktop_surface,
                 close_desktop=self.close_all_desktop_surfaces,
                 set_dock_edge=self.set_dock_edge,
             )
@@ -456,6 +457,7 @@ class Shell:
 
     def apps_changed(self):
         self._app_index = None
+        self.apps_version += 1
         self.dock_target = dockmodel.load_target(dockmodel.config_path())
         for grid in self.grids.values():
             grid.populate()
@@ -972,6 +974,31 @@ class Shell:
     def set_dock_edge(self, edge):
         for dock in list(self.taskbars.values()):
             dock.set_edge(edge)
+
+    def open_desktop_surface(self, name, kind):
+        """Idempotent system-bus open; detail kinds are validation actuators."""
+        manager = self.desktop_surface_manager_for(name)
+        if manager is None:
+            return
+        page = None
+        if kind == "control_center_wifi":
+            kind, page = "control_center", "wifi"
+        elif kind == "control_center_bluetooth":
+            kind, page = "control_center", "bluetooth"
+        self.close_other_desktop_surfaces(name)
+        if kind == "window_preview":
+            # Root-gated validation path: use the first real window group on
+            # this desk rather than synthetic window metadata.
+            index = self.app_index()[0]
+            entries = dockmodel.items(self.pinned, manager.windows(), index)
+            item = next((entry for entry in entries if entry.running), None)
+            windows = desktopmodel.windows_for_app(manager.windows(), item, index)
+            if item is not None and windows:
+                manager.open_preview_later(item, windows)
+            return
+        manager.open(kind)
+        if page is not None:
+            manager.control_center.open_detail(page)
 
     def toggle_desktop_surface(self, name, kind):
         manager = self.desktop_surface_manager_for(name)

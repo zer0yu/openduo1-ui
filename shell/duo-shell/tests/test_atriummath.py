@@ -18,10 +18,28 @@ class EaseTest(unittest.TestCase):
         self.assertTrue(all(b >= a for a, b in zip(values, values[1:])))
         self.assertAlmostEqual(am.ease_out(0.5), 0.875)
 
+    def test_raised_cosine_ease_is_deterministic_and_monotonic(self):
+        self.assertEqual(am.raised_cosine_ease(-1), 0.0)
+        self.assertEqual(am.raised_cosine_ease(0), 0.0)
+        self.assertEqual(am.raised_cosine_ease(1), 1.0)
+        self.assertEqual(am.raised_cosine_ease(2), 1.0)
+        self.assertAlmostEqual(am.raised_cosine_ease(0.5), 0.5)
+        values = [am.raised_cosine_ease(i / 100) for i in range(101)]
+        self.assertTrue(all(b >= a for a, b in zip(values, values[1:])))
+
     def test_ease_out_back_matches_formula(self):
         self.assertAlmostEqual(am.ease_out_back(0, 1.2), 0.0)
         self.assertAlmostEqual(am.ease_out_back(1, 1.2), 1.0)
         self.assertGreater(am.ease_out_back(0.82, 1.2), 1.0)
+
+
+class FrameStatsTest(unittest.TestCase):
+    def test_frame_interval_stats(self):
+        stats = am.frame_interval_stats([0, 16_000, 33_000, 50_000])
+        self.assertEqual(stats["frames"], 4)
+        self.assertAlmostEqual(stats["mean_ms"], 16.6666666667, places=6)
+        self.assertAlmostEqual(stats["max_ms"], 17.0)
+        self.assertEqual(am.frame_interval_stats([])["frames"], 0)
 
 
 class ApproachTest(unittest.TestCase):

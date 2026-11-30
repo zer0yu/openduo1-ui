@@ -33,6 +33,7 @@ from .i18n import _  # noqa: E402
 
 HEIGHT = atriumlayout.METRICS.height
 LONG_PRESS_S = 0.6
+REVEAL_GRACE_MS = 2600
 MAGNIFY = 1.5
 TOP_HEADROOM = 8
 BOTTOM_INSET = 8
@@ -308,6 +309,7 @@ class AtriumDock(Gtk.Window):
         self.edge = dockmodel.load_edge(dockmodel.config_path())
         self.blur = atriumblurproc.BlurEffect()
         self.add_css_class("duo-atrium-dock")
+        self.add_css_class("edge-left" if self.edge == "left" else "edge-bottom")
         self.add_css_class("dark")
         self.set_decorated(False)
         self.connect("realize", lambda *_a: self._apply_input_region())
@@ -382,17 +384,14 @@ class AtriumDock(Gtk.Window):
         self.wifi.set_pixel_size(14)
         self.bluetooth_icon.set_pixel_size(13)
         if self.edge == "left":
-            radios = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
-            radios.set_halign(Gtk.Align.CENTER)
-            radios.append(self.wifi)
-            radios.append(self.bluetooth_icon)
-            battery_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=3)
-            battery_row.set_halign(Gtk.Align.CENTER)
-            battery_row.append(self.battery_icon)
-            battery_row.append(self.battery_percent)
-            status_icons = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
-            status_icons.append(radios)
-            status_icons.append(battery_row)
+            # The 52-DIP vertical capsule cannot fit horizontal Wi-Fi+BT or
+            # battery+percent pairs. Keep the real battery glyph, stack the
+            # status icons, and omit only the redundant numeric percent there.
+            status_icons = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
+            status_icons.append(self.wifi)
+            status_icons.append(self.bluetooth_icon)
+            status_icons.append(self.battery_icon)
+            self.battery_percent.set_visible(False)
         else:
             status_icons = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
             status_icons.append(self.wifi)
@@ -484,6 +483,7 @@ class AtriumDock(Gtk.Window):
         self.shell.taskbars.pop(output, None)
         taskbar = self.shell.taskbar_for(output)
         if taskbar is not None:
+            taskbar.update(self.shell.state)
             taskbar.present()
 
     def destroy(self):
@@ -501,7 +501,7 @@ class AtriumDock(Gtk.Window):
         surface = self.get_surface()
         if surface is None:
             return
-        if self.slide > 0.01 or self.slide_target > 0.0:
+        if self.slide_target > 0.0:
             surface.set_input_region(cairo.Region())
             return
         if self.edge == "left":
@@ -688,39 +688,75 @@ class AtriumDock(Gtk.Window):
         name = apps.info_label(info, item.app_id or "")
         button.set_tooltip_text(name)
         button.update_property([Gtk.AccessibleProperty.LABEL], [name])
-        held = {"at": None}
+        held = {"at": None, "menu": False}
         down = Gtk.GestureClick()
         down.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
-        down.connect("pressed", lambda *_a: held.__setitem__("at", GLib.get_monotonic_time()))
+        down.connect(
+            "pressed",
+            lambda *_a: (held.__setitem__("at", GLib.get_monotonic_time()), held.__setitem__("menu", False)),
+        )
         button.add_controller(down)
+        long_press = Gtk.GestureLongPress()
+        long_press.connect(
+            "pressed", lambda *_a: self._long_pressed(item, info, button, held)
+        )
+        button.add_controller(long_press)
         secondary = Gtk.GestureClick()
         secondary.set_button(3)
-        secondary.connect("pressed", lambda *_a: self.open_context(item, info))
+        secondary.connect("pressed", lambda *_a: self.open_context(item, info, button))
         button.add_controller(secondary)
         hover = Gtk.EventControllerMotion()
-        hover.connect("enter", lambda *_a: self.preview_item(item))
-        hover.connect("leave", lambda *_a: self.cancel_preview())
+        hover.connect("enter", lambda c, *_a: None if self._touch_event(c) else self.preview_item(item))
+        hover.connect("leave", lambda c, *_a: None if self._touch_event(c) else self.cancel_preview())
         button.add_controller(hover)
-        button.connect("clicked", lambda _b: self._clicked(item, info, held))
+        button.connect("clicked", lambda _b: self._clicked(item, info, held, button))
         return button
 
-    def _clicked(self, item, info, held):
+    def _long_pressed(self, item, info, source, held):
+        held["menu"] = True
+        # Long press is the touch route to the same transient context menu as
+        # secondary click; Pin/Unpin remains an explicit menu action.
+        self.open_context(item, info, source)
+
+    def _clicked(self, item, info, held, source=None):
         at, held["at"] = held["at"], None
+        menu, held["menu"] = held.get("menu"), False
+        if menu:
+            return
         if at is not None and (GLib.get_monotonic_time() - at) / 1e6 >= LONG_PRESS_S:
-            self.pin(item)
+            # Fallback for backends/input paths where GtkGestureLongPress did
+            # not win the sequence: release still opens the menu rather than
+            # launching as a side effect of the same long press.
+            self.open_context(item, info, source)
         else:
             self.tap(item, info)
 
+
+    def _context_anchor(self, source):
+        """Output-local logical centre of the triggering Dock button."""
+        if source is None:
+            return None
+        try:
+            ok, point = source.compute_point(self.row, Graphene.Point().init(0, 0))
+        except (AttributeError, TypeError, ValueError):
+            return None
+        if not ok:
+            return None
+        if self.edge == "left":
+            row_start = (self.surface_height - self.capsule_width) / 2.0
+            return {"y": row_start + point.y + source.get_height() / 2.0}
+        row_start = (self.surface_width - self.capsule_width) / 2.0
+        return {"x": row_start + point.x + source.get_width() / 2.0}
 
     def open_visibility_menu(self):
         manager = self.shell.desktop_surface_manager_for(self.connector())
         if manager is not None:
             manager.open_dock_visibility(self.visibility_mode)
 
-    def open_context(self, item, info):
+    def open_context(self, item, info, source=None):
         manager = self.shell.desktop_surface_manager_for(self.connector())
         if manager is not None:
-            manager.open_context(item, info)
+            manager.open_context(item, info, self._context_anchor(source))
 
     def open_overflow(self, hidden):
         manager = self.shell.desktop_surface_manager_for(self.connector())
@@ -847,7 +883,7 @@ class AtriumDock(Gtk.Window):
     def _schedule_reveal_done(self):
         self._cancel_reveal_timer()
         if self.revealed:
-            self.hide_timer = GLib.timeout_add(600, self._reveal_done)
+            self.hide_timer = GLib.timeout_add(REVEAL_GRACE_MS, self._reveal_done)
 
     def update_visibility(self):
         width, height = self._output_size()
@@ -914,10 +950,15 @@ class AtriumDock(Gtk.Window):
         self.background.variant = variant
         self.material_from = self.background.mix
         self.material_target = 1.0 if variant == "light" else 0.0
-        self.material_elapsed_ms = 0.0
+        settings = Gtk.Settings.get_default()
+        animations = settings is None or bool(settings.get_property("gtk-enable-animations"))
+        self.material_elapsed_ms = 0.0 if animations else 450.0
+        if not animations:
+            self.background.mix = self.material_target
         self.background.queue_draw()
         self.battery_icon.set_dark(variant == "light")
-        self._ensure_tick()
+        if animations:
+            self._ensure_tick()
 
     def _material_step(self, dt):
         if self.material_elapsed_ms >= 450.0:
@@ -929,7 +970,22 @@ class AtriumDock(Gtk.Window):
         self.background.queue_draw()
         return t < 1.0
 
-    def _pointer_motion(self, _controller, x, y):
+    @staticmethod
+    def _touch_event(controller):
+        if controller is None:
+            return False
+        event = controller.get_current_event()
+        if event is None:
+            return False
+        device = event.get_device()
+        return device is not None and device.get_source() == Gdk.InputSource.TOUCHSCREEN
+
+    def _pointer_motion(self, controller, x, y):
+        if self._touch_event(controller):
+            # Touch is a tap, not a hover: driving the magnification wave or
+            # visibility keep-alive from it makes icons jump away from their
+            # stable hit plates and opens previews under the finger.
+            return
         self.pointer_x = x
         self.pointer_y = y
         self._cancel_reveal_timer()
@@ -939,7 +995,9 @@ class AtriumDock(Gtk.Window):
         self.update_visibility()
         self._ensure_tick()
 
-    def _pointer_leave(self, _controller):
+    def _pointer_leave(self, controller):
+        if self._touch_event(controller):
+            return
         self.pointer_x = -1.0
         self.pointer_y = -1.0
         if not self.tick_added:

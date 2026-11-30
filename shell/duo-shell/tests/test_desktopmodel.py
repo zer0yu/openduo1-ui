@@ -1,3 +1,4 @@
+import datetime
 import os
 import sys
 import unittest
@@ -48,6 +49,12 @@ class DockOutput(unittest.TestCase):
         self.assertEqual(dm.next_edge("left"), "bottom")
 
 
+    def test_centered_margin_clamps_inside_output(self):
+        self.assertEqual(dm.centered_margin(100, 170, 800), 15)
+        self.assertEqual(dm.centered_margin(20, 170, 800), 8)
+        self.assertEqual(dm.centered_margin(790, 170, 800), 622)
+
+
 class SurfaceState(unittest.TestCase):
     def test_one_primary_and_two_stage_escape(self):
         c = dm.SurfaceController()
@@ -58,11 +65,12 @@ class SurfaceState(unittest.TestCase):
         self.assertFalse(c.is_open())
         self.assertEqual(c.escape(), "none")
 
-    def test_nested_then_primary(self):
+    def test_context_menu_is_transient_then_primary(self):
         c = dm.SurfaceController()
         c.open_surface("launcher")
         c.open_surface("context_menu")
-        self.assertEqual(c.escape(), "nested")
+        self.assertEqual(c.state()["preview"], "context_menu")
+        self.assertEqual(c.escape(), "preview")
         self.assertEqual(c.state()["open"], "launcher")
         self.assertEqual(c.escape(), "primary")
         self.assertFalse(c.is_open())
@@ -144,6 +152,21 @@ class LauncherAndWindows(unittest.TestCase):
         self.assertEqual(dm.desktop_file_actions(Info()), [("preferences", "Preferences")])
 
 
+class MonthStepEdges(unittest.TestCase):
+    def test_month_step_year_boundary(self):
+        self.assertEqual(dm.month_step(2026, 12, 1), (2027, 1))
+        self.assertEqual(dm.month_step(2026, 1, -1), (2025, 12))
+        self.assertEqual(dm.month_step(2026, 6, 0), (2026, 6))
+
+
+class MidnightRefresh(unittest.TestCase):
+    def test_seconds_until_next_local_day(self):
+        now = datetime.datetime(2026, 11, 29, 23, 59, 58)
+        self.assertEqual(dm.seconds_until_next_local_day(now), 3)
+        now = datetime.datetime(2026, 11, 29, 0, 0, 0)
+        self.assertEqual(dm.seconds_until_next_local_day(now), 86401)
+
+
 class CalendarAndContrast(unittest.TestCase):
     def test_month_is_six_rows_with_today(self):
         import datetime
@@ -157,13 +180,22 @@ class CalendarAndContrast(unittest.TestCase):
         self.assertEqual(dm.month_step(2026, 1, -1), (2025, 12))
         self.assertEqual(dm.month_step(2026, 12, 1), (2027, 1))
 
-    def test_locale_week_start(self):
+    def test_locale_week_start_uses_lc_time_data(self):
         import datetime
 
-        self.assertEqual(dm.locale_firstweekday("en_US.UTF-8"), 6)
-        self.assertEqual(dm.locale_firstweekday("de_DE.UTF-8"), 0)
+        def fake_runner(_lang):
+            return "week-1stday=19971130\nfirst_weekday=1\nfirst_workday=2\n"
+
+        def monday_runner(_lang):
+            return "week-1stday=19971130\nfirst_weekday=2\nfirst_workday=2\n"
+
+        self.assertEqual(dm.locale_firstweekday("en_US.UTF-8", fake_runner), 6)
+        self.assertEqual(dm.locale_firstweekday("de_DE.UTF-8", monday_runner), 0)
         sunday = dm.calendar_month(2026, 2, today=datetime.date(2026, 2, 14), firstweekday=6)
         self.assertEqual(sunday[0][0]["date"], "2026-02-01")
+
+    def test_locale_week_start_bad_data_explicitly_falls_back_to_monday(self):
+        self.assertEqual(dm.locale_firstweekday("xx", lambda _lang: "not locale data"), 0)
 
     def test_hysteresis(self):
         self.assertEqual(dm.contrast_variant(0.6, "light"), "dark")
@@ -181,6 +213,29 @@ class DesktopServiceHelpers(unittest.TestCase):
         self.assertEqual([n["ssid"] for n in got], ["strong", "weak"])
         self.assertNotIn("bssid", got[0])
         self.assertTrue(got[0]["secure"])
+        self.assertFalse(got[0]["enterprise"])
+
+    def test_wpa_scan_dedupes_same_ssid_keeping_strongest(self):
+        from duoshell import desktopbackends
+
+        text = (
+            "bssid / frequency / signal level / flags / ssid\n"
+            "02:00:00:00:00:01\t2412\t-70\t[WPA2-PSK-CCMP]\thome\n"
+            "02:00:00:00:00:02\t5180\t-50\t[WPA2-PSK-CCMP]\thome\n"
+            "02:00:00:00:00:03\t2412\t-60\t[WPA2-PSK-CCMP]\tother\n"
+            "02:00:00:00:00:04\t2412\t-55\t[WPA2-PSK-CCMP]\t\n"
+            "02:00:00:00:00:05\t2412\t-54\t[WPA2-PSK-CCMP]\t\n"
+        )
+        got = desktopbackends.parse_scan_results(text)
+        self.assertEqual([n["ssid"] for n in got], ["home", "", "", "other"])
+        self.assertEqual(got[0]["frequency"], "5180")
+
+    def test_wpa_scan_marks_enterprise_for_settings_route(self):
+        from duoshell import desktopbackends
+
+        text = "bssid / frequency / signal level / flags / ssid\n02:00:00:00:00:03\t5180\t-50\t[WPA2-EAP-CCMP][ESS]\tcorp\n"
+        got = desktopbackends.parse_scan_results(text)
+        self.assertTrue(got[0]["enterprise"])
 
     def test_wifi_connect_commands_quote_and_never_echo_in_constructor(self):
         from duoshell import desktopbackends as desktopsurfaces
@@ -188,7 +243,7 @@ class DesktopServiceHelpers(unittest.TestCase):
         cmds = desktopsurfaces.wifi_connect_commands('a "q"', "secret")
         flat = " ".join(" ".join(c) for c in cmds)
         self.assertIn('ssid "a \\"q\\""', flat)
-        self.assertIn("SAVE_CONFIG", flat)
+        self.assertNotIn("SAVE_CONFIG", flat)
         self.assertIn("{NET}", flat)
 
 

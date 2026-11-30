@@ -35,24 +35,40 @@ class TestDecide(unittest.TestCase):
 
     def test_root_opens_a_validated_desktop_surface(self):
         self.assertEqual(
-            shellbus.decide("OpenDesktopSurface", ("DSI-2", "launcher"), 0, OUTPUTS),
+            shellbus.decide("OpenDesktopSurface", ("DSI-2", "launcher"), 0, OUTPUTS, actuator_enabled=True),
             ("desktop", ("DSI-2", "launcher"), None),
         )
+        self.assertEqual(
+            shellbus.decide("OpenDesktopSurface", ("DSI-2", "control_center_wifi"), 0, OUTPUTS, actuator_enabled=True),
+            ("desktop", ("DSI-2", "control_center_wifi"), None),
+        )
         action, _payload, error = shellbus.decide(
-            "OpenDesktopSurface", ("DSI-2", "quickmenu"), 0, OUTPUTS
+            "OpenDesktopSurface", ("DSI-2", "quickmenu"), 0, OUTPUTS, actuator_enabled=True
         )
         self.assertIsNone(action)
         self.assertEqual(error[0], "org.freedesktop.DBus.Error.InvalidArgs")
         self.assertEqual(
-            shellbus.decide("CloseDesktopSurfaces", (), 0, OUTPUTS),
+            shellbus.decide("CloseDesktopSurfaces", (), 0, OUTPUTS, actuator_enabled=True),
             ("close_desktop", None, None),
         )
         self.assertEqual(
-            shellbus.decide("SetDockEdge", ("left",), 0, OUTPUTS), ("dock_edge", "left", None)
+            shellbus.decide("SetDockEdge", ("left",), 0, OUTPUTS, actuator_enabled=True), ("dock_edge", "left", None)
         )
-        action, _payload, error = shellbus.decide("SetDockEdge", ("right",), 0, OUTPUTS)
+        action, _payload, error = shellbus.decide("SetDockEdge", ("right",), 0, OUTPUTS, actuator_enabled=True)
         self.assertIsNone(action)
         self.assertEqual(error[0], "org.freedesktop.DBus.Error.InvalidArgs")
+
+    def test_desktop_actuator_is_off_without_runtime_flag(self):
+        for method, args in (
+            ("OpenDesktopSurface", ("DSI-2", "launcher")),
+            ("CloseDesktopSurfaces", ()),
+            ("SetDockEdge", ("left",)),
+        ):
+            action, _payload, error = shellbus.decide(
+                method, args, 0, OUTPUTS, actuator_enabled=False
+            )
+            self.assertIsNone(action)
+            self.assertEqual(error[0], "org.freedesktop.DBus.Error.AccessDenied")
 
     def test_unknown_method(self):
         action, _o, error = shellbus.decide("Reboot", (), 0, OUTPUTS)

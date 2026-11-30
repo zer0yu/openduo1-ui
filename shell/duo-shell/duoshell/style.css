@@ -688,6 +688,10 @@ window.duo-atrium-dock.light {
   padding: 0 12px;
 }
 
+.duo-atrium-dock.edge-left .dock-row {
+  padding: 12px 0;
+}
+
 .duo-atrium-dock button.task,
 .duo-atrium-dock button.dock-overflow,
 .duo-atrium-dock button.dock-launcher,
@@ -748,6 +752,15 @@ window.duo-atrium-dock.light {
 
 .duo-atrium-dock.light .dock-separator {
   background-color: rgba(20, 22, 28, 0.14);
+}
+
+.duo-atrium-dock.edge-left .dock-separator {
+  min-width: 0;
+  min-height: 1px;
+  margin-top: 0;
+  margin-bottom: 0;
+  margin-left: 13px;
+  margin-right: 13px;
 }
 
 .duo-atrium-dock button.dock-tray {
@@ -1461,6 +1474,50 @@ window.desktop-popover {
   box-shadow: 0 12px 34px rgba(0, 0, 0, 0.34);
 }
 
+
+.desktop-popover .launcher-caption {
+  margin-top: -4px;
+  font-size: 9px;
+  opacity: 0.62;
+}
+
+.desktop-popover .launcher-pin {
+  margin: 3px 5px 0 0;
+  opacity: 0.78;
+  color: #d8dce5;
+}
+
+.desktop-popover .launcher-keys-hint {
+  font-size: 9px;
+  opacity: 0.56;
+}
+
+.desktop-popover flowboxchild {
+  border-radius: 12px;
+}
+
+.desktop-popover flowboxchild:selected {
+  background-color: rgba(255, 255, 255, 0.075);
+  box-shadow: inset 0 0 0 1px rgba(126, 169, 255, 0.48);
+}
+
+.desktop-popover flowboxchild:focus-visible {
+  box-shadow: inset 0 0 0 1px rgba(126, 169, 255, 0.72);
+}
+
+.desktop-popover .calendar-nav {
+  min-width: 32px;
+  min-height: 30px;
+  padding: 0;
+  border-radius: 9px;
+}
+
+.desktop-popover .calendar-footer {
+  padding-top: 6px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 9px;
+}
+
 .desktop-popover .surface-title {
   font-size: 15px;
   font-weight: 700;
@@ -1484,7 +1541,8 @@ window.desktop-popover {
 
 
 .desktop-popover .launcher-content > .search-entry, .desktop-popover .launcher-content search {
-  min-height: 32px;
+  min-height: 30px;
+  border-radius: 12px;
 }
 
 .desktop-popover .launcher-footer {
@@ -1493,7 +1551,7 @@ window.desktop-popover {
 }
 
 .desktop-popover .launcher-footer-button, .desktop-popover .cc-footer-button {
-  min-height: 24px;
+  min-height: 32px;
   padding: 3px 9px;
   border-radius: 8px;
   font-size: 10.5px;
@@ -1502,8 +1560,88 @@ window.desktop-popover {
 }
 
 .desktop-popover .launcher-exit {
-  color: #f6c77c;
-  border-color: rgba(240, 178, 84, 0.45);
+  color: #f0b254;
+  border-color: rgba(240, 178, 84, 0.48);
+  background-color: rgba(240, 178, 84, 0.055);
+}
+
+
+.desktop-popover .cc-content {
+  min-width: 340px;
+}
+
+.desktop-popover .cc-card {
+  padding: 10px;
+  border-radius: 12px;
+  background-color: rgba(255, 255, 255, 0.065);
+  border: 1px solid rgba(255, 255, 255, 0.095);
+}
+
+.desktop-popover .cc-module-title {
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.desktop-popover .cc-module-subtitle {
+  font-size: 9px;
+  opacity: 0.68;
+}
+
+.desktop-popover .cc-slider-name {
+  min-width: 66px;
+  font-size: 10.5px;
+}
+
+.desktop-popover .cc-slider-value {
+  min-width: 34px;
+  font-size: 9.5px;
+  opacity: 0.75;
+  font-variant-numeric: tabular-nums;
+}
+
+.desktop-popover .cc-detail-header {
+  min-height: 32px;
+}
+
+.desktop-popover .cc-detail-title {
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.desktop-popover .cc-header-button, .desktop-popover .cc-small-button {
+  min-height: 30px;
+  padding: 3px 8px;
+  border-radius: 8px;
+  font-size: 10px;
+  background-color: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.desktop-popover .cc-network-row {
+  min-height: 32px;
+  padding: 4px 8px;
+  border-radius: 9px;
+  background-color: rgba(255, 255, 255, 0.055);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  box-shadow: none;
+}
+
+.desktop-popover .cc-network-row:hover,
+.desktop-popover .cc-network-row.selected {
+  background-color: rgba(94, 160, 255, 0.16);
+  border-color: rgba(94, 160, 255, 0.35);
+}
+
+.desktop-popover .cc-row-state {
+  font-size: 9px;
+  opacity: 0.72;
+  font-variant-numeric: tabular-nums;
+}
+
+.desktop-popover .cc-exit {
+  color: #f0b254;
+  border-color: rgba(240, 178, 84, 0.48);
+  background-color: rgba(240, 178, 84, 0.06);
 }
 
 .desktop-popover .cc-module {
@@ -1512,6 +1650,49 @@ window.desktop-popover {
   background-color: rgba(255, 255, 255, 0.07);
   border: 1px solid rgba(255, 255, 255, 0.10);
 }
+
+/* Control Center merge-morph radius steps: only the integer radius
+   changes per frame, so classes avoid re-parsing CSS every frame. */
+.desktop-popover .cc-main-page.cc-radius-13 .cc-card,
+.desktop-popover .cc-main-page.cc-radius-13 .cc-module {
+  border-radius: 13px;
+}
+
+.desktop-popover .cc-main-page.cc-radius-14 .cc-card,
+.desktop-popover .cc-main-page.cc-radius-14 .cc-module {
+  border-radius: 14px;
+}
+
+.desktop-popover .cc-main-page.cc-radius-15 .cc-card,
+.desktop-popover .cc-main-page.cc-radius-15 .cc-module {
+  border-radius: 15px;
+}
+
+.desktop-popover .cc-main-page.cc-radius-16 .cc-card,
+.desktop-popover .cc-main-page.cc-radius-16 .cc-module {
+  border-radius: 16px;
+}
+
+.desktop-popover .cc-main-page.cc-radius-17 .cc-card,
+.desktop-popover .cc-main-page.cc-radius-17 .cc-module {
+  border-radius: 17px;
+}
+
+.desktop-popover .cc-main-page.cc-radius-18 .cc-card,
+.desktop-popover .cc-main-page.cc-radius-18 .cc-module {
+  border-radius: 18px;
+}
+
+.desktop-popover .cc-main-page.cc-radius-19 .cc-card,
+.desktop-popover .cc-main-page.cc-radius-19 .cc-module {
+  border-radius: 19px;
+}
+
+.desktop-popover .cc-main-page.cc-radius-20 .cc-card,
+.desktop-popover .cc-main-page.cc-radius-20 .cc-module {
+  border-radius: 20px;
+}
+
 
 .desktop-popover .cc-module-toggle {
   min-width: 38px;
@@ -1589,20 +1770,57 @@ window.desktop-popover {
   color: inherit;
 }
 
+
+.desktop-popover .preview-card {
+  padding: 6px;
+  border-radius: 12px;
+  background-color: rgba(255, 255, 255, 0.055);
+  border: 1px solid rgba(255, 255, 255, 0.085);
+}
+
+.desktop-popover .preview-activate {
+  min-width: 128px;
+  min-height: 92px;
+  padding: 5px;
+  border-radius: 9px;
+  background: none;
+  border: none;
+  box-shadow: none;
+}
+
+.desktop-popover .preview-activate:hover {
+  background-color: rgba(255, 255, 255, 0.08);
+}
+
+.desktop-popover .preview-output-badge {
+  padding: 2px 5px;
+  border-radius: 5px;
+  font-size: 8.5px;
+  opacity: 0.78;
+  background-color: rgba(255, 255, 255, 0.08);
+}
+
+.desktop-popover .preview-close {
+  min-width: 32px;
+  min-height: 30px;
+  padding: 0;
+  border-radius: 8px;
+}
+
 .desktop-popover .context-menu-content {
   padding: 6px;
   border-radius: 14px;
 }
 
 .desktop-popover .context-menu-item {
-  min-height: 24px;
-  padding: 4px 9px;
+  min-height: 30px;
+  padding: 3px 8px;
   border-radius: 8px;
-  font-size: 11px;
+  font-size: 10.5px;
 }
 
 .desktop-popover .overflow-content {
-  padding: 10px;
+  padding: 8px;
 }
 
 .desktop-popover .overflow-content button {
