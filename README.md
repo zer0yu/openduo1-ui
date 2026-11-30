@@ -1,8 +1,10 @@
-> **Workspace boundary note (2026-11-25):** this checkout is an upstream
-> Andy1210/OpenDuo working clone named `repositories/openduo1-ui` inside the
-> OpenDuo1 workspace. It is not evidence of a public user fork. The local
-> `duo1-laptop-input` branch is ahead of upstream main and must be preserved;
-> the user decided on 2026-11-25 to keep this as an independently held downstream/feature line rather than preparing an upstream PR. No public remote or fork has been created yet.
+> **Downstream boundary note (2026-11-30):** this repository is the public
+> OpenDuo1 downstream UI line for the original Surface Duo 1 (`epsilon`,
+> SM8150). It is based on Andy1210/OpenDuo and preserves the upstream history,
+> license and attribution. The original upstream project targets Surface Duo 2;
+> hardware-specific statements in the upstream documentation do not automatically
+> apply to Duo 1. The Duo 1 work is experimental alpha quality and is coordinated
+> from the [`openduo1`](https://github.com/zer0yu/openduo1) project repository.
 
 # OpenDuo
 
@@ -39,6 +41,38 @@ mode the phone is turned, with the desk panel above the keyboard.
 | Home screen on both panels | The quick menu (right) |
 | ![An Android app spanned over both panels](docs/images/06-android-app-spanned.png) | ![Laptop mode: the desk above, the keyboard and touchpad below](docs/images/11-laptop-mode.png) |
 | An Android app (Organic Maps in Waydroid) spanned over both panels; map data © OpenStreetMap contributors | Laptop mode: the upper panel a desk, the lower one a keyboard and touchpad |
+
+## Duo 1 downstream status
+
+This public branch is the OpenDuo1 downstream adaptation line for the original
+Surface Duo 1. It is not an upstream OpenDuo release and it is not a complete
+Duo 1 system image. The upstream project documentation below remains useful for
+understanding the architecture, but its Surface Duo 2 hardware claims must not
+be transferred to Duo 1 without new evidence.
+
+Current Duo 1 downstream work in this branch includes:
+
+- adaptive laptop input layout and device classification;
+- a refined virtual input deck with Right Alt voice-key behavior and toolbar exit;
+- one global App Hub and revised touch/gesture/navigation behavior;
+- Atrium-style desktop Dock, desktop surfaces, Launcher, Calendar and Control Center;
+- desktop shell performance, memory and input-region fixes;
+- Duo 1 input/device classification fixes.
+
+Known Duo 1 limitations as of 2026-11-30:
+
+- the compositor bottom-edge gesture zone can still hold or eat touches intended for
+  the desktop Dock in laptop mode;
+- a cosmetic blur/highlight band remains under the desktop Dock at fractional scale;
+- outside-click visual closure proof is incomplete;
+- manual OSK end-to-end is blocked by the device input-method environment;
+- physical keyboard/mouse/Bluetooth/dock validation is incomplete;
+- Waydroid and suspend/resume are kernel/system-level open issues, not solved here.
+
+No vendor firmware, private device identifiers or stock binaries belong in this
+repository. Use the upstream documentation for component architecture, but use the
+[`openduo1`](https://github.com/zer0yu/openduo1) hardware matrix for Duo 1 support
+claims.
 
 ## What it is made of
 
