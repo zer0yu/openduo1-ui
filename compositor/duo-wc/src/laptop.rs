@@ -1086,7 +1086,7 @@ pub struct Key {
     pub def: KeyDef,
     /// Its cell: where a finger hits it (the gaps belong to the keys).
     pub cell: Rect,
-    /// Its cap: what is drawn ([`GAP`] inside the cell).
+    /// Its cap: what is drawn (the profile's visual gap inside the cell).
     pub cap: Rect,
 }
 
@@ -1103,6 +1103,8 @@ pub struct Layout {
     pub keys: Vec<Key>,
     /// The keys' area (their cells' bounds).
     pub board: Rect,
+    /// The recessed keywell behind the keys (visual only; hits use `board`).
+    pub well: Rect,
     /// A row's height.
     pub row_h: f64,
     /// The touchpad (empty in the full deck: none there).
@@ -1118,23 +1120,29 @@ pub struct Layout {
 
 /// Room around the keys and the touchpad (logical px).
 pub const MARGIN: f64 = 6.0;
-/// Between two key caps.
-pub const GAP: f64 = 5.0;
+/// Between two compact-deck key caps.
+pub const GAP_COMPACT: f64 = 3.0;
+/// Between two full-deck key caps.
+pub const GAP_FULL: f64 = 4.5;
+/// The compact cap's height/width ratio: low enough to leave the touchpad
+/// room, high enough to remain a real finger target.
+pub const COMPACT_KEY_ASPECT: f64 = 0.85;
+/// The full cap's height/width ratio, inside V3.1's 1.12–1.18 band.
+pub const FULL_KEY_ASPECT: f64 = 1.165;
+/// The function row's cap height as a fraction of a letter row's cap.
+pub const F_ROW_RATIO: f64 = 0.70;
+/// The compact landscape keyboard stage as a fraction of panel height.
+pub const COMPACT_STAGE_RATIO: f64 = 0.50;
+/// Vertical room around the compact board inside its keywell.
+pub const WELL_PAD_COMPACT: f64 = 5.5;
+/// Vertical room around the full board inside its keywell.
+pub const WELL_PAD_FULL: f64 = 7.5;
 /// Between the keys and the touchpad.
 pub const SPACING: f64 = 14.0;
-/// The candidate/accessory strip's height (the full deck).
-pub const STRIP_H: f64 = 36.0;
-/// Between the strip and the keys (the full deck).
+/// The candidate/accessory strip's visual height.
+pub const STRIP_H: f64 = 24.0;
+/// Between the strip and the keys.
 pub const STRIP_GAP: f64 = 8.0;
-/// The full deck's function row's height (logical px) — slimmer than the
-/// letter rows, as on a laptop (spec: 44–54).
-pub const F_ROW_H: f64 = 48.0;
-/// The gap under it, like a laptop's break after the F row (logical px).
-pub const F_ROW_GAP: f64 = 14.0;
-/// The letter rows' height band (logical px) — spec: 62–74.
-pub const ROW_H_MIN: f64 = 62.0;
-/// Its top.
-pub const ROW_H_MAX: f64 = 74.0;
 
 /// The keyboard panel laid out for a panel of `w` x `h` logical px as it
 /// reads, for the deck `deck` and `layouts` configured keyboard layouts:
@@ -1151,48 +1159,55 @@ pub fn layout(w: f64, h: f64, form: Form, deck: Deck, layouts: usize) -> Layout 
     let unit = (w - 2.0 * MARGIN) / ROW_UNITS;
     let rows_n = ROW_COUNT as f64;
     let full = deck == Deck::Full;
-    // (height of the function row, height of the letter rows, the gap after
-    // the function row, where the board's top is). The full deck keeps the
-    // spec's proportions (the F row slimmer than the letters, a gap under
-    // it) and anchors at the bottom edge like a real laptop's keyboard
-    // rather than stretching every key into a tall rectangle; the room left
-    // stays above the strip. The compact deck's even rows start below its
-    // strip, the touchpad below them.
-    let (row0_h, row_h, row0_gap, board_top) = if full {
-        // Profile B's keywell is height-limited by the keycap aspect ratio,
-        // not by whatever vertical room happens to be left. At the Duo's
-        // landscape width this keeps letter caps at height/width ≈ 1.15.
-        let stage_h = (h - CHIN_H - STRIP_GAP - (MARGIN + STRIP_H + STRIP_GAP)).max(0.0);
-        let fit_row_h = ((stage_h - F_ROW_H - F_ROW_GAP) / (rows_n - 1.0)).max(0.0);
-        let letter_cap_w = (unit * 2.0 - GAP).max(1.0);
-        let ratio_row_h = letter_cap_w * 1.15 + GAP;
-        (F_ROW_H, ratio_row_h.min(fit_row_h), F_ROW_GAP, 0.0)
+    // The visual gap is part of each key's cell, so cap height is
+    // `row_h - gap`. Width and height are coupled by cap aspect, never by
+    // stretching the keyboard into whatever vertical room happens to be left.
+    let gap = if full { GAP_FULL } else { GAP_COMPACT };
+    let aspect = if full { FULL_KEY_ASPECT } else { COMPACT_KEY_ASPECT };
+    let row0_for = |rh: f64| (rh - gap).max(1.0) * F_ROW_RATIO + gap;
+    let board_h_for = |rh: f64| row0_for(rh) + rh * (rows_n - 1.0);
+    let fit_row_h =
+        |stage_h: f64, pad: f64| ((stage_h - 2.0 * pad - 0.3 * gap) / (rows_n - 1.0 + F_ROW_RATIO)).max(0.0);
+    let desired_row_h = (unit * 2.0 - gap).max(1.0) * aspect + gap;
+    let stage_top = MARGIN + STRIP_H + STRIP_GAP;
+    let chin = if full { Rect::new(0.0, h - CHIN_H, w, CHIN_H) } else { Rect::new(0.0, 0.0, 0.0, 0.0) };
+    let (row_h, board_y, well) = if full {
+        // Profile B: a bounded recessed keywell centred between the strip
+        // and chin. The well owns the necessary negative space; the caps
+        // keep their laptop proportions instead of filling the panel.
+        let stage_bottom = chin.y - STRIP_GAP;
+        let stage_h = (stage_bottom - stage_top).max(0.0);
+        let rh = desired_row_h.min(fit_row_h(stage_h, WELL_PAD_FULL)).clamp(30.0, 74.0);
+        let board_h = board_h_for(rh);
+        let well_h = (stage_h * 0.80).max(board_h + 2.0 * WELL_PAD_FULL).min(stage_h);
+        let well_y = stage_top + (stage_h - well_h).max(0.0) / 2.0;
+        let board_y = well_y + (well_h - board_h).max(0.0) / 2.0;
+        (rh, board_y, Rect::new(MARGIN, well_y, unit * ROW_UNITS, well_h))
     } else if landscape {
-        let rh = ((h * 0.55 - 2.0 * MARGIN) / rows_n).clamp(30.0, 56.0);
-        (rh, rh, 0.0, MARGIN + STRIP_H + STRIP_GAP)
+        // Profile A: the keywell keeps a bounded half-height stage even
+        // though its caps are compact. Only the space below that stage is
+        // touchpad, so the pad grows modestly rather than swallowing the
+        // whole lower panel.
+        let stage_h = (h * COMPACT_STAGE_RATIO).max(0.0);
+        let rh = desired_row_h.min(fit_row_h(stage_h, 0.0)).clamp(30.0, 56.0);
+        let board_h = board_h_for(rh);
+        let board_y = stage_top + (stage_h - board_h).max(0.0) / 2.0;
+        (rh, board_y, Rect::new(MARGIN, stage_top, unit * ROW_UNITS, stage_h))
     } else {
         let rh = ((h * 0.40 - 2.0 * MARGIN) / rows_n).clamp(30.0, 52.0);
-        (rh, rh, 0.0, 0.0)
+        let board_h = board_h_for(rh);
+        let board_y = h - MARGIN - board_h;
+        let well_y = (board_y - WELL_PAD_COMPACT).max(MARGIN);
+        let well_bottom = (board_y + board_h + WELL_PAD_COMPACT).min(h - MARGIN);
+        (rh, board_y, Rect::new(MARGIN, well_y, unit * ROW_UNITS, (well_bottom - well_y).max(board_h)))
     };
-    let board_h = row0_h + row0_gap + row_h * (rows_n - 1.0);
-    // Portrait keeps the board at the panel's bottom (the hands); so does
-    // the full deck in either orientation.
-    let chin = if full { Rect::new(0.0, h - CHIN_H, w, CHIN_H) } else { Rect::new(0.0, 0.0, 0.0, 0.0) };
-    let board_y = if full {
-        // Utility strip at the top, chin at the bottom, and the constrained
-        // keywell centred in the stage between them (not stretched to fill it).
-        let stage_top = MARGIN + STRIP_H + STRIP_GAP;
-        let stage_bottom = chin.y - STRIP_GAP;
-        stage_top + ((stage_bottom - stage_top - board_h).max(0.0) / 2.0)
-    } else if !landscape {
-        h - MARGIN - board_h
-    } else {
-        board_top
-    };
+    let row0_h = row0_for(row_h);
+    let row0_gap = 0.0;
+    let board_h = board_h_for(row_h);
     let board = Rect::new(MARGIN, board_y, unit * ROW_UNITS, board_h);
     // Both decks' toolbar. Profile B's stays at the top in the same place
     // as Profile A's; the compact deck's board starts directly below it.
-    let strip = if full {
+    let strip = if full || landscape {
         Rect::new(MARGIN, MARGIN, w - 2.0 * MARGIN, STRIP_H)
     } else {
         Rect::new(MARGIN, (board_y - STRIP_GAP - STRIP_H).max(MARGIN), w - 2.0 * MARGIN, STRIP_H)
@@ -1213,11 +1228,11 @@ pub fn layout(w: f64, h: f64, form: Form, deck: Deck, layouts: usize) -> Layout 
                 Part::Top => Rect::new(cx, y, cw, rh / 2.0),
                 Part::Bottom => Rect::new(cx, y + rh / 2.0, cw, rh / 2.0),
             };
-            let half = GAP / 2.0;
+            let half = gap / 2.0;
             let cap = match def.part {
                 Part::Whole | Part::Tall => cell.inset(half),
-                Part::Top => Rect::new(cell.x + half, cell.y + half, cell.w - GAP, cell.h - half - 1.0),
-                Part::Bottom => Rect::new(cell.x + half, cell.y + 1.0, cell.w - GAP, cell.h - half - 1.0),
+                Part::Top => Rect::new(cell.x + half, cell.y + half, cell.w - gap, cell.h - half - 1.0),
+                Part::Bottom => Rect::new(cell.x + half, cell.y + 1.0, cell.w - gap, cell.h - half - 1.0),
             };
             if def.units > 0.0 {
                 x += cw;
@@ -1232,8 +1247,8 @@ pub fn layout(w: f64, h: f64, form: Form, deck: Deck, layouts: usize) -> Layout 
     // With several keyboard layouts a compact layout pill remains available
     // (the existing layout menu must not regress), but the common one-layout
     // case is exactly the prototype's three-left/one-right arrangement.
-    let control_h = (strip.h - 8.0).max(20.0);
-    let control_y = strip.y + (strip.h - control_h) / 2.0;
+    let control_h = strip.h;
+    let control_y = strip.y;
     let mut strip_key = |id, label, kind, x, w| {
         // Small controls are what V3 shows; they are not small targets.
         // The hit cell takes the strip's whole height and a little of the
@@ -1242,7 +1257,8 @@ pub fn layout(w: f64, h: f64, form: Form, deck: Deck, layouts: usize) -> Layout 
         let visual = Rect::new(x, control_y, w, control_h);
         let hit_x = (x - 2.0).max(strip.x);
         let hit_right = (x + w + 2.0).min(strip.x + strip.w);
-        let cell = Rect::new(hit_x, strip.y, hit_right - hit_x, strip.h);
+        let hit_bottom = (strip.y + strip.h + STRIP_GAP).min(board_y);
+        let cell = Rect::new(hit_x, strip.y, hit_right - hit_x, (hit_bottom - strip.y).max(strip.h));
         keys.push(Key {
             def: KeyDef { id, code: 0, label, units: 0.0, kind, part: Part::Whole },
             cell,
@@ -1267,7 +1283,7 @@ pub fn layout(w: f64, h: f64, form: Form, deck: Deck, layouts: usize) -> Layout 
         Rect::new(0.0, 0.0, 0.0, 0.0)
     } else {
         let zone = if landscape {
-            let top = board_y + board_h + SPACING;
+            let top = well.y + well.h + SPACING;
             Rect::new(MARGIN, top, w - 2.0 * MARGIN, (h - MARGIN - 4.0 - top).max(0.0))
         } else {
             let bottom = strip.y - SPACING;
@@ -1293,12 +1309,17 @@ pub fn layout(w: f64, h: f64, form: Form, deck: Deck, layouts: usize) -> Layout 
             round_key("mouse_right", "右键", Kind::MouseRight, lx, zone.y + zone.h * 0.72);
             let mic_w = 64.0_f64.min(MIC_W - 8.0);
             let mic_h = 54.0_f64.min(zone.h * 0.42);
-            let cell = Rect::new(
-                zone.x + zone.w - MIC_W + (MIC_W - mic_w) / 2.0,
-                zone.y + (zone.h - mic_h) / 2.0,
-                mic_w,
-                mic_h,
-            );
+            let flank_x = zone.x + zone.w - MIC_W;
+            let visual =
+                Rect::new(flank_x + (MIC_W - mic_w) / 2.0, zone.y + (zone.h - mic_h) / 2.0, mic_w, mic_h);
+            // The compact deck's only microphone control is small visually,
+            // but the whole reserved right flank is already unavailable to
+            // the touchpad: let the hit cell use that flank plus a modest
+            // vertical margin instead of making the 64 x 54 picture itself
+            // the exact target at the panel edge.
+            let hit_y = (visual.y - 8.0).max(zone.y);
+            let hit_bottom = (visual.y + visual.h + 8.0).min(zone.y + zone.h);
+            let cell = Rect::new(flank_x, hit_y, MIC_W, hit_bottom - hit_y);
             keys.push(Key {
                 def: KeyDef {
                     id: "voice",
@@ -1309,7 +1330,7 @@ pub fn layout(w: f64, h: f64, form: Form, deck: Deck, layouts: usize) -> Layout 
                     part: Part::Whole,
                 },
                 cell,
-                cap: cell.inset(1.0),
+                cap: visual.inset(1.0),
             });
         }
         pad
@@ -1346,7 +1367,7 @@ pub fn layout(w: f64, h: f64, form: Form, deck: Deck, layouts: usize) -> Layout 
         let mic_w = 86.0_f64.min(w * 0.12);
         chin_key("voice", 0, "🎙", Kind::Voice, w - MARGIN - 8.0 - mic_w, y38, mic_w, 38.0);
     }
-    Layout { size: (w, h), form, deck, keys, board, row_h, touchpad, strip, chin, layouts }
+    Layout { size: (w, h), form, deck, keys, board, well, row_h, touchpad, strip, chin, layouts }
 }
 
 impl Layout {
@@ -1458,7 +1479,7 @@ pub fn menu(layout: &Layout, configured: &[crate::kbdlayout::Entry], active: u32
                 configured,
                 active: configured && i as u32 == active,
                 cell,
-                cap: cell.inset(GAP / 2.0),
+                cap: cell.inset(GAP_COMPACT / 2.0),
             }
         })
         .collect();
@@ -1617,6 +1638,8 @@ pub struct KeySummary {
     pub w: f64,
     /// Height.
     pub h: f64,
+    /// Its hit cell (panel-local logical px): x, y, w, h.
+    pub cell: [f64; 4],
     /// Its label.
     pub label: String,
     /// Its label shifted (empty: the same, or none).
@@ -1663,6 +1686,10 @@ fn r1(v: f64) -> f64 {
     (v * 10.0).round() / 10.0
 }
 
+fn rect4(rect: Rect) -> [f64; 4] {
+    [r1(rect.x), r1(rect.y), r1(rect.w), r1(rect.h)]
+}
+
 impl MenuSummary {
     /// From a list of layouts.
     pub fn of(menu: &Menu) -> Self {
@@ -1703,6 +1730,10 @@ pub struct LayoutSummary {
     pub touchpad: [f64; 4],
     /// The candidate/accessory strip: x, y, w, h (0s in the compact deck).
     pub strip: [f64; 4],
+    /// The recessed keyboard well: x, y, w, h.
+    pub well: [f64; 4],
+    /// The full deck's hardware chin: x, y, w, h (0s in the compact deck).
+    pub chin: [f64; 4],
 }
 
 /// The label a key shows in layout `group` (a character key's symbols,
@@ -1754,6 +1785,7 @@ impl LayoutSummary {
                         y: r1(k.cap.y),
                         w: r1(k.cap.w),
                         h: r1(k.cap.h),
+                        cell: rect4(k.cell),
                         label,
                         shift,
                         altgr,
@@ -1773,6 +1805,8 @@ impl LayoutSummary {
                 r1(layout.touchpad.h),
             ],
             strip: [r1(layout.strip.x), r1(layout.strip.y), r1(layout.strip.w), r1(layout.strip.h)],
+            well: rect4(layout.well),
+            chin: rect4(layout.chin),
         }
     }
 }
@@ -1980,8 +2014,9 @@ mod tests {
                 l.keys.len(),
                 rows(Form { iso }, Deck::Touchpad).iter().map(|r| r.len()).sum::<usize>() + 9 // strip profiles/reset/menu/IME/exit + mouse buttons/mic
             );
-            assert!((l.board.y - (MARGIN + STRIP_H + STRIP_GAP)).abs() < 1e-9);
-            assert!(l.touchpad.y >= l.board.y + l.board.h + SPACING - 1e-9);
+            assert!((l.well.y - (MARGIN + STRIP_H + STRIP_GAP)).abs() < 1e-9);
+            assert!(l.board.y >= l.well.y && l.board.y + l.board.h <= l.well.y + l.well.h + 1e-9);
+            assert!((l.touchpad.y - (l.well.y + l.well.h + SPACING)).abs() < 1e-9);
             assert!(l.touchpad.y + l.touchpad.h <= 538.0);
             assert!(l.touchpad.h > 150.0 && l.touchpad.w > 300.0, "{:?}", l.touchpad);
             // Centred.
@@ -2069,7 +2104,7 @@ mod tests {
         }
         // The gap between q and w belongs to one of them.
         let q = &l.keys[l.index_of("ad01").unwrap()];
-        let gap_x = q.cap.x + q.cap.w + GAP / 4.0;
+        let gap_x = q.cap.x + q.cap.w + GAP_COMPACT / 4.0;
         let hit = l.key_at(gap_x, q.cap.center().1).map(|i| l.keys[i].def.id);
         assert!(hit == Some("ad01") || hit == Some("ad02"), "{hit:?}");
         // Up and down share one cell, one above the other.
@@ -2393,6 +2428,9 @@ mod tests {
         }
         let voice = &l.keys[l.index_of("voice").unwrap()];
         assert!(voice.cap.w > voice.cap.h && voice.cap.w <= 66.0 && voice.cap.h <= 56.0, "{:?}", voice.cap);
+        assert!(voice.cell.w >= 70.0 && voice.cell.h >= 66.0, "voice hit too small: {:?}", voice.cell);
+        assert!(voice.cell.x >= l.touchpad.x + l.touchpad.w - 1e-9, "voice hit overlaps pad");
+        assert!(voice.cell.contains(voice.cap.x + voice.cap.w / 2.0, voice.cap.y + voice.cap.h / 2.0));
         let left = &l.keys[l.index_of("mouse_left").unwrap()].cell;
         let right = &l.keys[l.index_of("mouse_right").unwrap()].cell;
         assert!(left.x + left.w <= l.touchpad.x + 1e-9);
@@ -2412,7 +2450,11 @@ mod tests {
             // constrained keywell is centred in the stage rather than being
             // stretched to the chin.
             assert!((l.strip.y - MARGIN).abs() < 1e-9);
+            assert!((l.strip.h - 24.0).abs() < 1e-9);
             assert!((l.chin.h - CHIN_H).abs() < 1e-9);
+            assert!(l.well.y >= l.strip.y + l.strip.h + STRIP_GAP - 1e-9);
+            assert!(l.board.y >= l.well.y && l.board.y + l.board.h <= l.well.y + l.well.h + 1e-9);
+            assert!(l.well.y + l.well.h <= l.chin.y - STRIP_GAP + 1e-9);
             assert!(l.board.y > l.strip.y + l.strip.h + STRIP_GAP);
             assert!(l.board.y + l.board.h < l.chin.y - STRIP_GAP);
             let above = l.board.y - (l.strip.y + l.strip.h + STRIP_GAP);
@@ -2423,12 +2465,19 @@ mod tests {
             // The spec's proportions: the letter rows follow the key width's
             // near-square ratio instead of filling all vertical room.
             let qcell = &l.keys[l.index_of("ad01").unwrap()].cell;
-            let ratio = qcell.h / qcell.w;
-            assert!((1.10..=1.20).contains(&ratio), "ratio {ratio} cell {:?}", qcell);
+            let cell_ratio = qcell.h / qcell.w;
+            assert!((1.10..=1.20).contains(&cell_ratio), "ratio {cell_ratio} cell {:?}", qcell);
+            let qcap0 = &l.keys[l.index_of("ad01").unwrap()].cap;
+            let cap_ratio = qcap0.h / qcap0.w;
+            assert!((cap_ratio - FULL_KEY_ASPECT).abs() < 0.01, "cap ratio {cap_ratio} cap {:?}", qcap0);
             let esc = &l.keys[l.index_of("esc").unwrap()];
-            assert!((esc.cell.h - F_ROW_H).abs() < 1e-9, "{:?}", esc.cell);
+            assert!(
+                (esc.cell.h - ((l.row_h - GAP_FULL) * F_ROW_RATIO + GAP_FULL)).abs() < 1e-9,
+                "{:?}",
+                esc.cell
+            );
             let one = &l.keys[l.index_of("ae01").unwrap()];
-            assert!((one.cell.y - (esc.cell.y + esc.cell.h + F_ROW_GAP)).abs() < 1e-9);
+            assert!((one.cell.y - (esc.cell.y + esc.cell.h)).abs() < 1e-9);
             let q = &l.keys[l.index_of("ad01").unwrap()];
             assert!(q.cap.w >= 44.0 && q.cap.w <= 60.0, "{:?}", q.cap);
             // V3.1 has no Fn or Right Ctrl cap; right Alt is a normal
@@ -2442,6 +2491,24 @@ mod tests {
             assert_eq!(l.keys[l.index_of("vol_up").unwrap()].def.code, VOLUMEUP);
             assert_eq!(l.keys[l.index_of("touchpad_call").unwrap()].def.kind, Kind::Deck);
         }
+    }
+
+    #[test]
+    fn the_profiles_have_the_approved_coupled_key_heights() {
+        let a = layout(800.0, 600.0, Form::default(), Deck::Touchpad, 1);
+        let b = layout(800.0, 600.0, Form::default(), Deck::Full, 1);
+        let qa = &a.keys[a.index_of("ad01").unwrap()].cap;
+        let qb = &b.keys[b.index_of("ad01").unwrap()].cap;
+        let growth = qb.h / qa.h;
+        assert!((1.30..=1.35).contains(&growth), "B/A growth {growth}: A {:?} B {:?}", qa, qb);
+        assert!((1.12..=1.18).contains(&(qb.h / qb.w)), "B cap aspect {:?}", qb);
+        let fa = &a.keys[a.index_of("f1").unwrap()].cap;
+        let fb = &b.keys[b.index_of("f1").unwrap()].cap;
+        assert!((fa.h / qa.h - F_ROW_RATIO).abs() < 0.02, "A F ratio {:?}", fa);
+        assert!((fb.h / qb.h - F_ROW_RATIO).abs() < 0.02, "B F ratio {:?}", fb);
+        assert_eq!(a.strip.h, 24.0);
+        assert_eq!(b.strip.h, 24.0);
+        assert_eq!(b.chin.h, CHIN_H);
     }
 
     #[test]
@@ -2480,19 +2547,28 @@ mod tests {
     }
 
     #[test]
-    fn the_compact_deck_is_the_original_geometry() {
-        // The touchpad deck keeps the original rows; its toolbar (the
-        // strip, with the exit affordance) is above the board.
+    fn the_compact_deck_uses_the_v31_coupled_geometry() {
+        // The touchpad deck uses V3.1's compact coupled rows; its toolbar
+        // (the strip, with the exit affordance) stays in the same top band.
         let l = layout(800.0, 600.0, Form::default(), Deck::Touchpad, 2);
         assert!(l.touchpad.h > 100.0);
-        assert!((l.strip.y + l.strip.h - (l.board.y - STRIP_GAP)).abs() < 1e-9);
+        assert!((l.strip.y - MARGIN).abs() < 1e-9);
+        assert!((l.strip.h - STRIP_H).abs() < 1e-9);
+        assert!((STRIP_H - 24.0).abs() < 1e-9);
+        assert!((l.well.y - (l.strip.y + l.strip.h + STRIP_GAP)).abs() < 1e-9);
+        assert!(l.board.y >= l.well.y && l.board.y + l.board.h <= l.well.y + l.well.h + 1e-9);
+        assert!((l.touchpad.y - (l.well.y + l.well.h + SPACING)).abs() < 1e-9);
         let exit = &l.keys[l.index_of("exit").unwrap()];
         assert_eq!(exit.def.kind, Kind::Exit);
-        assert!(exit.cell.y >= l.strip.y && exit.cell.y + exit.cell.h <= l.strip.y + l.strip.h);
+        assert_eq!(exit.cell.y, l.strip.y);
+        assert!(exit.cell.y + exit.cell.h <= l.board.y + 1e-9);
         assert!(exit.cell.x + exit.cell.w <= l.strip.x + l.strip.w + 1e-9);
-        // Small visual pills still get the strip's whole height as a touch target.
+        // Small visual pills get the strip plus the non-key gap as a touch
+        // target, but never overlap the first row's cells.
         let full = &l.keys[l.index_of("deck_full").unwrap()];
-        assert_eq!((full.cell.y, full.cell.h), (l.strip.y, l.strip.h));
+        assert_eq!(full.cell.y, l.strip.y);
+        assert!(full.cell.h >= l.strip.h && full.cell.h <= l.strip.h + STRIP_GAP + 1e-9);
+        assert!(full.cell.y + full.cell.h <= l.board.y + 1e-9);
         assert!(full.cap.h < full.cell.h);
         let edge_x = full.cap.x + full.cap.w + 1.5;
         assert_eq!(l.key_at(edge_x, full.cell.y + 1.0).map(|i| l.keys[i].def.id), Some("deck_full"));
@@ -2508,7 +2584,9 @@ mod tests {
         assert!(deck_full.cell.x + deck_full.cell.w < reset.cell.x);
         assert!(ime.cell.x + ime.cell.w < exit.cell.x);
         assert!(l.index_of("fn").is_none());
-        assert!((l.row_h - ((600.0 * 0.55 - 2.0 * MARGIN) / 6.0)).abs() < 1e-9);
+        let unit = (800.0 - 2.0 * MARGIN) / ROW_UNITS;
+        let want_row_h = (unit * 2.0 - GAP_COMPACT) * COMPACT_KEY_ASPECT + GAP_COMPACT;
+        assert!((l.row_h - want_row_h).abs() < 1e-9, "{} != {want_row_h}", l.row_h);
         check_layout(&l, 800.0, 600.0);
     }
 

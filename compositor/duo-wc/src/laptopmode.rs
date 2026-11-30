@@ -1390,6 +1390,8 @@ const VOICE_FILL: [f32; 4] = rgb_const(0.871, 0.325, 0.196); // #de5332
 const VOICE_TOP: [f32; 4] = rgb_const(0.949, 0.427, 0.294); // #f26d4b
 const VOICE_EDGE: [f32; 4] = [0.36, 0.271, 0.243, 0.36];
 const CHIN_FILL: [f32; 4] = rgb_const(0.063, 0.071, 0.086); // #101216
+const WELL_FILL: [f32; 4] = rgb_const(0.051, 0.059, 0.075); // #0d0f13
+const WELL_TOP: [f32; 4] = rgb_const(0.063, 0.071, 0.090);
 const PAD_FILL: [f32; 4] = rgb_const(0.102, 0.114, 0.141); // #1a1d24
 const PAD_TOP: [f32; 4] = rgb_const(0.118, 0.129, 0.157); // #1e2128
 const PAD_TOUCH_FILL: [f32; 4] = rgb_const(0.125, 0.141, 0.176); // #20242d
@@ -1545,6 +1547,24 @@ fn key_elements(
         ));
     }
     out.extend(shadows);
+
+    if layout.well.w > 0.0 {
+        out.push(laptop.gfx.rounded(
+            renderer,
+            "lt/well",
+            RoundedBox {
+                rect: layout.well,
+                radius: if layout.deck == laptop::Deck::Full { 11.0 } else { 10.0 },
+                fill: WELL_FILL,
+                fill_top: Some(WELL_TOP),
+                edge: white(0.045),
+                border: 1.0,
+                soft: 0.0,
+                invert: false,
+            },
+            scale,
+        ));
+    }
 
     if layout.chin.w > 0.0 {
         out.push(laptop.gfx.rounded(

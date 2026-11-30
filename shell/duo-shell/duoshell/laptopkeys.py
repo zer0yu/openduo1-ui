@@ -10,6 +10,8 @@ import gi
 
 gi.require_foreign("cairo")  # python3-gi-cairo: Gdk.Surface.set_input_region
 
+import math  # noqa: E402
+
 import cairo  # noqa: E402
 from gi.repository import Gtk  # noqa: E402
 from gi.repository import Gtk4LayerShell as LayerShell  # noqa: E402
@@ -38,6 +40,65 @@ COLOURS = {
     "voice-live": (0.98, 0.30, 0.24),
     "voice-error": (0.98, 0.64, 0.22),
 }
+
+
+def _rounded_rectangle(ctx, x, y, w, h, radius):
+    radius = min(radius, w / 2, h / 2)
+    ctx.new_sub_path()
+    ctx.arc(x + w - radius, y + radius, radius, -math.pi / 2, 0)
+    ctx.arc(x + w - radius, y + h - radius, radius, 0, math.pi / 2)
+    ctx.arc(x + radius, y + h - radius, radius, math.pi / 2, math.pi)
+    ctx.arc(x + radius, y + radius, radius, math.pi, math.pi * 1.5)
+    ctx.close_path()
+
+
+def _draw_microphone(ctx, label):
+    u = min(label.w, label.h)
+    cx, cy = label.x + label.w / 2, label.y + label.h / 2
+    ctx.set_source_rgb(*COLOURS.get(label.kind, COLOURS["voice"]))
+    _rounded_rectangle(ctx, cx - u * 0.12, cy - u * 0.25, u * 0.24, u * 0.42, u * 0.12)
+    ctx.fill()
+    ctx.set_line_width(max(1.4, u * 0.055))
+    ctx.set_line_cap(cairo.LINE_CAP_ROUND)
+    ctx.arc(cx, cy + u * 0.01, u * 0.25, 0, math.pi)
+    ctx.stroke()
+    ctx.move_to(cx, cy + u * 0.26)
+    ctx.line_to(cx, cy + u * 0.39)
+    ctx.move_to(cx - u * 0.14, cy + u * 0.39)
+    ctx.line_to(cx + u * 0.14, cy + u * 0.39)
+    ctx.stroke()
+
+
+def _draw_speaker(ctx, label, high):
+    u = min(label.w, label.h)
+    cx, cy = label.x + label.w / 2, label.y + label.h / 2
+    ctx.set_source_rgb(*COLOURS.get(label.kind, MAIN))
+    ctx.move_to(cx - u * 0.32, cy - u * 0.12)
+    ctx.line_to(cx - u * 0.17, cy - u * 0.12)
+    ctx.line_to(cx + u * 0.04, cy - u * 0.30)
+    ctx.line_to(cx + u * 0.04, cy + u * 0.30)
+    ctx.line_to(cx - u * 0.17, cy + u * 0.12)
+    ctx.line_to(cx - u * 0.32, cy + u * 0.12)
+    ctx.close_path()
+    ctx.fill()
+    ctx.set_line_width(max(1.3, u * 0.055))
+    ctx.set_line_cap(cairo.LINE_CAP_ROUND)
+    ctx.arc(cx + u * 0.04, cy, u * 0.18, -0.72, 0.72)
+    ctx.stroke()
+    if high:
+        ctx.arc(cx + u * 0.04, cy, u * 0.30, -0.72, 0.72)
+        ctx.stroke()
+
+
+def draw_icon(ctx, label):
+    """Draw a key's vector icon; whether the key has one."""
+    if label.key_id == "voice":
+        _draw_microphone(ctx, label)
+        return True
+    if label.key_id in ("vol_down", "vol_up"):
+        _draw_speaker(ctx, label, label.key_id == "vol_up")
+        return True
+    return False
 
 
 class LaptopKeys(Gtk.Window):
@@ -117,7 +178,8 @@ class LaptopKeys(Gtk.Window):
             return layout
 
         for label in self.labels:
-            if label.main:
+            icon = draw_icon(ctx, label)
+            if label.main and not icon:
                 px = label.h * label.size
                 layout = layout_of(label.main, px)
                 _ink, logical = layout.get_pixel_extents()
@@ -143,10 +205,14 @@ class LaptopKeys(Gtk.Window):
                 ctx.move_to(tx, ty)
                 PangoCairo.show_layout(ctx, layout)
             if label.corner:
-                layout = layout_of(label.corner, label.h * 0.24, bold=False)
                 ctx.set_source_rgb(*COLOURS.get(label.kind, CORNER))
-                ctx.move_to(label.x + 4, label.y + 1)
-                PangoCairo.show_layout(ctx, layout)
+                if label.key_id == "voice" and label.corner == "●":
+                    ctx.arc(label.x + 7, label.y + 7, 2.5, 0, math.pi * 2)
+                    ctx.fill()
+                else:
+                    layout = layout_of(label.corner, label.h * 0.24, bold=False)
+                    ctx.move_to(label.x + 4, label.y + 1)
+                    PangoCairo.show_layout(ctx, layout)
             if label.third:
                 # What AltGr types: small at the bottom right.
                 layout = layout_of(label.third, label.h * 0.24, bold=False)
@@ -173,4 +239,4 @@ def sync(shell, state, make, strip=("", "")):
             surface.show_labels(state, strip)
 
 
-__all__ = ["LaptopKeys", "sync", "NAMESPACE"]
+__all__ = ["LaptopKeys", "sync", "draw_icon", "NAMESPACE"]

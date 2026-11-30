@@ -140,19 +140,34 @@ class Mic:
 
 def main():
     mic = Mic()
-    while True:
+    # Read fd 0 directly. A buffered sys.stdin can already hold the `up`
+    # line in userspace while select correctly reports the underlying fd
+    # empty; the helper then never releases Alt_R and every later key is
+    # typed as an Alt combination.
+    pending = b""
+    eof = False
+    while not eof:
         # Select wakes on a command or the hold watchdog, whichever first.
         timeout = max(0.0, mic.deadline - time.monotonic()) if mic.down else None
-        ready, _, _ = select.select([sys.stdin], [], [], timeout)
+        ready, _, _ = select.select([0], [], [], timeout)
         if ready:
-            line = sys.stdin.readline()
-            if not line:
-                break
-            if line.strip() == "down":
+            chunk = os.read(0, 4096)
+            if not chunk:
+                eof = True
+            pending += chunk
+        lines = pending.splitlines(keepends=True)
+        complete = [line for line in lines if line.endswith((b"\n", b"\r"))]
+        pending = lines[-1] if lines and lines[-1] not in complete else b""
+        if eof and pending:
+            complete.append(pending)
+            pending = b""
+        for raw in complete:
+            line = raw.strip()
+            if line == b"down":
                 mic.press()
-            else:
+            elif line == b"up":
                 mic.release()
-        else:
+        if not ready and mic.down:
             # The watchdog fired: let the key go.
             mic.release()
     mic.release()
