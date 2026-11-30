@@ -1,3 +1,5 @@
+**English** · [简体中文](README.zh-CN.md)
+
 > **Downstream boundary note (2026-11-30):** this repository is the public
 > OpenDuo1 downstream UI line for the original Surface Duo 1 (`epsilon`,
 > SM8150). It is based on Andy1210/OpenDuo and preserves the upstream history,
@@ -41,6 +43,16 @@ mode the phone is turned, with the desk panel above the keyboard.
 | Home screen on both panels | The quick menu (right) |
 | ![An Android app spanned over both panels](docs/images/06-android-app-spanned.png) | ![Laptop mode: the desk above, the keyboard and touchpad below](docs/images/11-laptop-mode.png) |
 | An Android app (Organic Maps in Waydroid) spanned over both panels; map data © OpenStreetMap contributors | Laptop mode: the upper panel a desk, the lower one a keyboard and touchpad |
+
+## Duo 1 screenshots
+
+![Duo 1 Mobile Mode](docs/images/duo1/mobile-mode-dual.webp)
+
+![Duo 1 Laptop Mode desktop and Input Deck](docs/images/duo1/laptop-mode-dual.webp)
+
+These are redacted device screenshots from the Duo 1 downstream validation set.
+They demonstrate the current shell direction, not a claim that the desktop is
+stable or complete. Provenance: `docs/images/duo1/README.md`.
 
 ## Duo 1 downstream status
 
